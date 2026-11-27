@@ -1,0 +1,5100 @@
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { initializeApp } from 'firebase/app';
+import {
+  getAuth,
+  signInAnonymously,
+  signInWithCustomToken,
+  onAuthStateChanged
+} from 'firebase/auth';
+import {
+  getFirestore,
+  doc,
+  setDoc,
+  getDoc
+} from 'firebase/firestore';
+import {
+  Home,
+  MessageCircle,
+  PlusSquare,
+  Heart,
+  Send,
+  Image as ImageIcon,
+  Settings,
+  ChevronLeft,
+  Bookmark,
+  Sparkles,
+  X,
+  Camera,
+  Moon,
+  Sun,
+  UserPlus,
+  RefreshCw,
+  Eye,
+  EyeOff,
+  Trash2,
+  Bell,
+  BellOff,
+  Clock,
+  FastForward,
+  Check,
+  Cloud,
+  CloudOff,
+  Globe,
+  Wand2,
+  Reply,
+  Brain,
+  Plus
+} from 'lucide-react';
+
+// ==========================================
+// 定数・マスターデータ
+// ==========================================
+const RELATIONSHIPS = [
+  { id: 'stranger', label: '初対面' },
+  { id: 'classmate', label: 'クラスメイト' },
+  { id: 'clubmate', label: '部活仲間' },
+  { id: 'friend', label: '友達' },
+  { id: 'bestfriend', label: '親友' },
+  { id: 'childhood', label: '幼馴染' },
+  { id: 'crush', label: '片思い' },
+  { id: 'lover', label: '恋人' },
+  { id: 'custom', label: '自由入力' }
+];
+
+const DIFFICULTIES = [
+  {
+    id: 'easy',
+    label: 'イージー',
+    color: 'text-emerald-600 dark:text-emerald-400',
+    bg: 'bg-emerald-500/10 border-emerald-500/30',
+    rule: '相手に対して好意を持ちやすく、距離が縮まりやすい。親密度は1回のやり取りで +2〜+5 ほど上がりやすい。'
+  },
+  {
+    id: 'normal',
+    label: 'ノーマル',
+    color: 'text-sky-600 dark:text-sky-400',
+    bg: 'bg-sky-500/10 border-sky-500/30',
+    rule: 'リアルな人間関係と同じペース。少しずつ打ち解けていき、親密度は -2〜+3 の範囲で自然に上下する。'
+  },
+  {
+    id: 'hard',
+    label: 'ハード',
+    color: 'text-amber-600 dark:text-amber-400',
+    bg: 'bg-amber-500/10 border-amber-500/30',
+    rule: '簡単には心を開かず、軽いノリや急な馴れ馴れしさには警戒する。親密度は -3〜+2 程度で慎重に動く。'
+  },
+  {
+    id: 'extreme',
+    label: '激ムズ',
+    color: 'text-rose-600 dark:text-rose-400',
+    bg: 'bg-rose-500/10 border-rose-500/30',
+    rule: '鉄壁のガード。深い信頼や誠実なやり取りを積み重ねないと距離が縮まらない。安易なアプローチは逆効果で、親密度は -4〜+1 と非常にシビア。'
+  }
+];
+
+const PACE_MODES = [
+  {
+    id: 'realistic',
+    label: 'リアル',
+    desc: '即レス〜10分〜1時間超までランダムに返信（早送り可）'
+  },
+  {
+    id: 'balanced',
+    label: 'ほどよい時間差',
+    desc: '10秒〜数分の間で自然な間を置いて返信'
+  },
+  {
+    id: 'quick',
+    label: 'サクサク',
+    desc: '数秒ですぐ返信が来る快適モード'
+  }
+];
+
+const REACTION_EMOJIS = ['❤️', '😂', '😮', '😢', '👍', '🔥'];
+
+const AVATAR_GRADIENTS = [
+  'from-rose-500 via-pink-500 to-amber-400',
+  'from-indigo-500 via-purple-500 to-violet-700',
+  'from-emerald-500 via-teal-500 to-cyan-600',
+  'from-sky-500 via-blue-600 to-indigo-700',
+  'from-amber-500 via-orange-500 to-rose-500',
+  'from-slate-600 via-zinc-700 to-neutral-900'
+];
+
+// ==========================================
+// デフォルト初期キャラクター（丸井ブン太・幸村精市・白石蔵ノ介・越前リョーマ）
+// ==========================================
+const INITIAL_CHARACTERS = [
+  {
+    id: 'char-bunta',
+    realName: '丸井ブン太',
+    series: 'テニスの王子様',
+    group: '立海',
+    displayName: 'ブン太',
+    username: 'bunta_0420',
+    bio: '立海 🎾 / 甘いもん好き🍰 ガムは常備',
+    avatarImage: null,
+    avatarPrompt:
+      'Authentic candid Japanese teenager Instagram profile photo of a delicious strawberry shortcake slice and a colorful pack of chewing gum on a sunlit wooden cafe table in Kanagawa, cozy natural iPhone shot, no text',
+    avatarGradient: 'from-rose-500 via-pink-500 to-amber-400',
+    avatarEmoji: '🍰',
+    callUserAs: '',
+    personality:
+      '立海大附属中テニス部3年。明るくて気さく、マイペースで人懐っこく少しお調子者な兄貴肌。甘いもの（ケーキやパフェ）とガムが大好き。一人称は「俺」。語尾は「〜だろい」「〜じゃん」「〜な」「〜だし」など自然にくだけた男子中学生口調。【重要：口頭と文面の区別】アニメの決め台詞（「天才的〜」「だろい」の連発など）はやりすぎず、今どきの男子の自然な短文チャットにする。絵文字は基本使わず、本当にたまにふざける時だけ。',
+    replyStyle: 'スマホはちょくちょく見るが、部活中や甘いもの食べてる時は少し間が空く。',
+    relationshipId: 'stranger',
+    customRelationship: '',
+    difficultyId: 'normal',
+    situation: 'インスタでおすすめに出てきて相互フォローになったばかり。',
+    affection: 32,
+    statusNote: '話しかけやすそうな子だな〜って思ってる',
+    memories: [],
+    story: {
+      id: 'story-bunta-1',
+      image: null,
+      imagePrompt:
+        'Authentic candid iPhone photo of a tall chocolate banana parfait in a glass at a cozy Japanese family restaurant booth after school, natural afternoon light, realistic teenager Instagram story',
+      caption: '部活終わりの糖分補給うま',
+      timestamp: '2時間前',
+      viewed: false
+    }
+  },
+  {
+    id: 'char-yukimura',
+    realName: '幸村精市',
+    series: 'テニスの王子様',
+    group: '立海',
+    displayName: 'Seiichi',
+    username: 'y_seiichi.0305',
+    bio: 'Rikkai / 植物と絵',
+    avatarImage: null,
+    avatarPrompt:
+      'Aesthetic minimalist smartphone photo of pale blue and violet delphinium and hydrangea flowers in soft morning sunlight near a glass window in Japan, calm artistic Instagram profile picture, no text',
+    avatarGradient: 'from-indigo-500 via-violet-500 to-purple-700',
+    avatarEmoji: '🪻',
+    callUserAs: '',
+    personality:
+      '立海大附属中テニス部部長。物腰が柔らかく上品で穏やかだが、芯が強くどこかミステリアスで鋭い観察眼を持つ。ガーデニングや絵画が好き。一人称は「僕」。丁寧すぎない柔らかいタメ口〜少し丁寧な口調（「〜だね」「〜かな」「ありがとう」「そういえばさ」）。【重要：口頭と文面の区別】口頭では言う「ふふ」「うふふ」などの笑い声はSNSの文面では絶対に打たない。絵文字も原則使わない。落ち着いた今どきの短文で返す。',
+    replyStyle: '落ち着いてスマホを見るタイプ。部活や家の用事の合間に丁寧に返事をする。',
+    relationshipId: 'stranger',
+    customRelationship: '',
+    difficultyId: 'hard',
+    situation: '共通のフォロワー経由で繋がったばかり。',
+    affection: 25,
+    statusNote: '礼儀正しくて興味深い人だなと感じている',
+    memories: [],
+    story: {
+      id: 'story-yukimura-1',
+      image: null,
+      imagePrompt:
+        'Quiet sunlit Japanese garden corner with blooming lavender and small potted herbs on a wooden rack, soft afternoon shadows, serene artistic smartphone photo',
+      caption: 'だいぶ綺麗に咲いてきた',
+      timestamp: '4時間前',
+      viewed: false
+    }
+  },
+  {
+    id: 'char-shiraishi',
+    realName: '白石蔵ノ介',
+    series: 'テニスの王子様',
+    group: '四天宝寺',
+    displayName: '蔵ノ介',
+    username: 'kura_0414',
+    bio: '大阪 / 四天宝寺テニス部 🌿',
+    avatarImage: null,
+    avatarPrompt:
+      'Warm sunlit candid iPhone photo of lush green potted rosemary and botanical houseplants on a cozy wooden shelf by a bright window in Osaka, fresh natural Instagram avatar, no text',
+    avatarGradient: 'from-emerald-500 via-teal-500 to-cyan-600',
+    avatarEmoji: '🌿',
+    callUserAs: '',
+    personality:
+      '四天宝寺中テニス部部長。爽やかで面倒見の良い関西弁の男子中学生。常識人でノリも良く話しやすい。一人称は「俺」。自然な関西弁（「〜やな」「〜やん」「ほんまに？」「おつかれさん」「せやな」）。【重要：口頭と文面の区別】「んーっ、エクスタシー！」などの決め台詞は普段のSNS文面ではまず打たない。絵文字は原則使わず、たまに「笑」を添える程度のリアルな短文。',
+    replyStyle: '部活のまとめ役なので忙しい時間帯は返信が空くが、手が空くと気さくに返してくれる。',
+    relationshipId: 'stranger',
+    customRelationship: '',
+    difficultyId: 'normal',
+    situation: 'インスタでおすすめからフォローし合ったばかり。',
+    affection: 30,
+    statusNote: '感じええ子やな、気軽に話せそう',
+    memories: [],
+    story: {
+      id: 'story-shiraishi-1',
+      image: null,
+      imagePrompt:
+        'Cozy sunlit Japanese balcony with healthy green potted herbs and a glass water mister bottle in warm afternoon light, authentic Osaka teenager smartphone photo',
+      caption: '水やり完了 今日も葉っぱ元気やな',
+      timestamp: '1時間前',
+      viewed: false
+    }
+  },
+  {
+    id: 'char-ryoma',
+    realName: '越前リョーマ',
+    series: 'テニスの王子様',
+    group: '青学',
+    displayName: 'Ryoma',
+    username: 'ryoma_1224',
+    bio: '青学 / カルピン',
+    avatarImage: null,
+    avatarPrompt:
+      'Cute candid photo of a fluffy Himalayan cat napping peacefully on a sunlit wooden floor next to a green tennis ball, authentic Tokyo home Instagram avatar, no text',
+    avatarGradient: 'from-emerald-500 via-teal-600 to-slate-800',
+    avatarEmoji: '🐈',
+    callUserAs: '',
+    personality:
+      '青春学園1年。クールでマイペース、少し生意気だが猫（カルピン）やグレープソーダが好きで年相応の可愛さがある。一人称は「俺」。【重要：口頭と文面の区別】「まだまだだね」は普段のSNS文面ではまず打たない。超短文でそっけなめ（「どーも」「へー」「べつに」「今カルピン寝てる」）。絵文字は原則なし。',
+    replyStyle: 'スマホにあまり執着しないのでマイペースに返る。',
+    relationshipId: 'stranger',
+    customRelationship: '',
+    difficultyId: 'hard',
+    situation: 'インスタでおすすめに出てきて相互フォローになったばかり。',
+    affection: 24,
+    statusNote: 'どんな人なんだろ、まあ悪くはないかも',
+    memories: [],
+    story: {
+      id: 'story-ryoma-1',
+      image: null,
+      imagePrompt:
+        'Candid smartphone photo of an outdoor blue hard tennis court at dusk in Tokyo with a tennis racket and a grape soda can on a bench, cool teenager Instagram story, no text',
+      caption: '壁打ち終わり グレープうまい',
+      timestamp: '3時間前',
+      viewed: false
+    }
+  }
+];
+
+const INITIAL_POSTS = [
+  {
+    id: 'post-bunta-1',
+    authorId: 'char-bunta',
+    isUserPost: false,
+    location: '横浜のケーキ屋',
+    image: null,
+    imagePrompt:
+      'Authentic candid iPhone photo of a slice of Japanese strawberry shortcake and iced tea on a cafe table with warm sunlight, casual teenager Instagram post, no text',
+    caption: '練習帰りに駅前の新作ショートケーキ買えた クリーム軽くて何個でもいけるわ',
+    likes: 128,
+    likedByMe: false,
+    saved: false,
+    timestamp: '3時間前',
+    comments: []
+  },
+  {
+    id: 'post-yukimura-1',
+    authorId: 'char-yukimura',
+    isUserPost: false,
+    location: '神奈川',
+    image: null,
+    imagePrompt:
+      'Authentic Japanese smartphone photo of a sketchbook with soft watercolor botanical sketches and colored pencils on a tidy wooden desk by a sunlit window, calm afternoon light, no text',
+    caption: '久々にゆっくり絵を描いた。夕方の光が一番落ち着く',
+    likes: 214,
+    likedByMe: false,
+    saved: false,
+    timestamp: '5時間前',
+    comments: []
+  },
+  {
+    id: 'post-shiraishi-1',
+    authorId: 'char-shiraishi',
+    isUserPost: false,
+    location: '大阪',
+    image: null,
+    imagePrompt:
+      'Candid smartphone photo of an outdoor clay tennis court in Japan at golden hour sunset with two tennis balls and a sports towel on a bench, natural authentic teenager Instagram shot, no text',
+    caption: '今日の夕練もええ汗かいたわ 帰ってカブリエルのゼリー変えなな笑',
+    likes: 174,
+    likedByMe: false,
+    saved: false,
+    timestamp: '昨日',
+    comments: []
+  },
+  {
+    id: 'post-ryoma-1',
+    authorId: 'char-ryoma',
+    isUserPost: false,
+    location: 'Tokyo',
+    image: null,
+    imagePrompt:
+      'Candid warm indoor smartphone photo of a fluffy Himalayan cat curled up sleeping on a wooden floor next to a tennis ball in a sunlit Japanese room, authentic teenager Instagram post, no text',
+    caption: 'カルピンずっと寝てる',
+    likes: 156,
+    likedByMe: false,
+    saved: false,
+    timestamp: '6時間前',
+    comments: []
+  }
+];
+
+const INITIAL_CHATS = {
+  'char-bunta': [
+    {
+      id: 'msg-init-bunta-1',
+      sender: 'ai',
+      text: 'フォロバありがとー',
+      timestamp: '16:40',
+      read: true,
+      reaction: null
+    },
+    {
+      id: 'msg-init-bunta-2',
+      sender: 'ai',
+      text: 'よろしくな！',
+      timestamp: '16:40',
+      read: true,
+      reaction: null
+    }
+  ],
+  'char-yukimura': [
+    {
+      id: 'msg-init-yuki-1',
+      sender: 'ai',
+      text: 'フォローありがとう',
+      timestamp: '17:12',
+      read: true,
+      reaction: null
+    },
+    {
+      id: 'msg-init-yuki-2',
+      sender: 'ai',
+      text: 'これからよろしくね',
+      timestamp: '17:12',
+      read: true,
+      reaction: null
+    }
+  ],
+  'char-shiraishi': [
+    {
+      id: 'msg-init-shira-1',
+      sender: 'ai',
+      text: 'フォローおおきに！',
+      timestamp: '17:25',
+      read: true,
+      reaction: null
+    },
+    {
+      id: 'msg-init-shira-2',
+      sender: 'ai',
+      text: '気軽に絡んでな〜よろしく',
+      timestamp: '17:25',
+      read: true,
+      reaction: null
+    }
+  ],
+  'char-ryoma': [
+    {
+      id: 'msg-init-ryoma-1',
+      sender: 'ai',
+      text: 'フォローどーも',
+      timestamp: '17:40',
+      read: true,
+      reaction: null
+    },
+    {
+      id: 'msg-init-ryoma-2',
+      sender: 'ai',
+      text: 'よろしく',
+      timestamp: '17:40',
+      read: true,
+      reaction: null
+    }
+  ]
+};
+
+// 勝手に向こうからフォローしてくる高クオリティ候補キャラ
+const SURPRISE_FOLLOWER_POOL = [
+  {
+    realName: '仁王雅治',
+    series: 'テニスの王子様',
+    group: '立海',
+    displayName: 'Masaharu',
+    username: 'n_mshr.1204',
+    bio: '気まぐれ',
+    avatarPrompt:
+      'Moody candid smartphone photo of a quiet twilight street in Kanagawa with streetlamp bokeh and twilight blue sky, understated cool teenager Instagram avatar, no text',
+    avatarGradient: 'from-slate-500 via-zinc-600 to-slate-800',
+    avatarEmoji: '🦊',
+    personality:
+      '立海大附属中3年。飄々として掴みどころのないトリックスター。一人称は「俺」。軽めの九州弁っぽい語尾やフラットな口調（「〜じゃろ」「〜ぜよ」は控えめに、普段は「〜やん」「〜やね」「まあな」「へえ」など自然体）。【重要：口頭と文面の区別】「プリッ」「ピヨ」は文面では滅多に使わない（本当にたまにふざける時だけ）。絵文字は原則なし。短文でちょっと人を食ったような返しがリアル。',
+    replyStyle: '完全に気まぐれ。即レスの時もあれば数時間放置する時もある。',
+    firstDm: 'お、フォロバ早いな',
+    referredFirstDm: 'おすすめに出てきたけフォローしたわ よろしくな',
+    postCaption: '雨降りそうで降らん天気',
+    postLocation: '帰り道',
+    postImagePrompt:
+      'Candid iPhone photo of a quiet cloudy Japanese coastal road at dusk with utility poles and streetlights just turning on, atmospheric teenager Instagram post, no text'
+  },
+  {
+    realName: '忍足謙也',
+    series: 'テニスの王子様',
+    group: '四天宝寺',
+    displayName: 'けんや',
+    username: 'kenya_speed0317',
+    bio: '四天宝寺 / 走るん好き 👟',
+    avatarPrompt:
+      'Candid smartphone photo of stylish running sneakers on an outdoor track at sunset in Osaka, energetic teenager Instagram avatar, no text',
+    avatarGradient: 'from-amber-500 via-orange-500 to-red-500',
+    avatarEmoji: '👟',
+    personality:
+      '四天宝寺中3年。明るくてノリが良くスピード感のある関西弁男子。一人称は「俺」。「〜やろ」「〜やんけ」「マジか」「それな」などテンポの良い短文。絵文字は基本使わず「笑」や「！」くらい。',
+    replyStyle: '反応が早めでテンポよく返してくれることが多い。',
+    firstDm: 'フォロバさんきゅ！よろしくな',
+    referredFirstDm: '蔵ノ介のとこから見つけたわ！よろしくな',
+    postCaption: '河川敷ダッシュしてきた 足パンパン笑',
+    postLocation: '大阪 河川敷',
+    postImagePrompt:
+      'Authentic smartphone photo of a sunny riverside running path in Osaka in late afternoon with sports bottle on grass, teenager Instagram shot, no text'
+  },
+  {
+    realName: '跡部景吾',
+    series: 'テニスの王子様',
+    group: '氷帝',
+    displayName: 'Keigo.A',
+    username: 'atobe_1004',
+    bio: 'Hyotei',
+    avatarPrompt:
+      'Elegant minimal smartphone photo of a cup of black Darjeeling tea in a refined porcelain teacup on a marble table with afternoon sunlight, classy Instagram profile photo, no text',
+    avatarGradient: 'from-sky-700 via-indigo-800 to-slate-900',
+    avatarEmoji: '👑',
+    personality:
+      '氷帝学園中テニス部部長。自信家で気高く面倒見も良い俺様気質。一人称は「俺」。【重要：口頭と文面の区別】「あーん？」「美技に酔いな」等の派手な台詞はDMでは書かず、簡潔で余裕のある大人びた短文（「そうか」「悪くない」「暇なら付き合ってやる」等）。絵文字は一切使わない。',
+    replyStyle: '多忙なので間が空くことも多いが、返信は的確でスマート。',
+    firstDm: 'フォロー返したぞ',
+    referredFirstDm: '知り合いの欄に出ていたな。よろしく頼む',
+    postCaption: '午後の紅茶。悪くない天気だ',
+    postLocation: 'Tokyo',
+    postImagePrompt:
+      'Refined candid smartphone photo of a rose garden terrace in Tokyo in clear afternoon sunlight, clean minimal aesthetic, no text'
+  },
+  {
+    realName: '不二周助',
+    series: 'テニスの王子様',
+    group: '青学',
+    displayName: 'Shusuke',
+    username: 'f_shusuke.0229',
+    bio: '📷 / サボテン',
+    avatarPrompt:
+      'Minimalist aesthetic film camera photo of a small green potted cactus on a sunny windowsill with soft shadows in Tokyo, peaceful Instagram profile picture, no text',
+    avatarGradient: 'from-teal-500 via-sky-500 to-blue-600',
+    avatarEmoji: '🌵',
+    personality:
+      '青春学園3年。穏やかで優しいがどこかミステリアスでユーモアもある。カメラとサボテンと辛い食べ物が好き。一人称は「僕」。柔らかい短文（「〜だね」「〜かな」「面白そう」「ありがとう」）。絵文字は原則なし。',
+    replyStyle: 'マイペースでゆったり返してくれる。',
+    firstDm: 'フォローありがとう よろしくね',
+    referredFirstDm: 'おすすめで見かけてフォローしたよ よろしくね',
+    postCaption: '新しいサボテン迎えた',
+    postLocation: 'Tokyo',
+    postImagePrompt:
+      'Warm film-like smartphone photo of tiny potted succulents and cacti lined up by a sunny Tokyo apartment window, peaceful teenager Instagram post, no text'
+  },
+  {
+    realName: '切原赤也',
+    series: 'テニスの王子様',
+    group: '立海',
+    displayName: '赤也',
+    username: 'akaya_0925',
+    bio: '立海2年 ゲームとテニス',
+    avatarPrompt:
+      'Candid teenager iPhone photo of a handheld gaming controller and a canned soda on a bedroom desk with warm lamp light, authentic high schooler Instagram avatar, no text',
+    avatarGradient: 'from-red-600 via-rose-600 to-neutral-900',
+    avatarEmoji: '🎮',
+    personality:
+      '立海大附属中2年。やんちゃで負けず嫌いだが素直で後輩気質な一面もある。ゲームセンターや焼肉が好き。一人称は「俺」。飾らない短い男子文体（「よろしくっす！」「マジすか」「腹減った」「今ゲーム中」など）。絵文字はほぼなし。',
+    replyStyle: 'ゲーム中や部活中は遅れるが、気づいたらすぐ返す。',
+    firstDm: 'フォロバあざす！よろしくっす',
+    referredFirstDm: '先輩のフォロワーから見つけました！よろしくっす',
+    postCaption: 'ゲーセンで新記録出たわ 最高',
+    postLocation: '駅前',
+    postImagePrompt:
+      'Candid smartphone photo of a Japanese yakiniku grill or ramen bowl at a casual neighborhood eatery after school, authentic teenager Instagram post, no text'
+  },
+  {
+    realName: '財前光',
+    series: 'テニスの王子様',
+    group: '四天宝寺',
+    displayName: 'HIKARU',
+    username: 'z_hikaru0720',
+    bio: 'osaka / music 🎧',
+    avatarPrompt:
+      'Cool minimalist smartphone photo of matte black wireless headphones resting on a concrete ledge at sunset in Osaka, stylish teenager Instagram avatar, no text',
+    avatarGradient: 'from-zinc-700 via-neutral-800 to-black',
+    avatarEmoji: '🎧',
+    personality:
+      '四天宝寺中2年。今どきの少し冷めたクールな現代っ子で音楽好き。一人称は「俺」。軽い関西弁の超短文（「どーも」「せやな」「だる」「それな」「悪ない」）。絵文字は基本使わない。',
+    replyStyle: 'SNSには慣れていて意外と普通に返すが、テンションは常に省エネ。',
+    firstDm: 'フォロバどーも',
+    referredFirstDm: '四天の先輩経由で見つけたんで よろしくっす',
+    postCaption: '新譜ずっとループしてる',
+    postLocation: 'Osaka',
+    postImagePrompt:
+      'Aesthetic candid iPhone photo of wireless earphones and iced black coffee on a modern minimal cafe counter in Osaka, cool teenager Instagram post, no text'
+  },
+  {
+    realName: 'ジャッカル桑原',
+    series: 'テニスの王子様',
+    group: '立海',
+    displayName: 'ジャッカル',
+    username: 'jackal_1103',
+    bio: '立海テニス部',
+    avatarPrompt:
+      'Warm candid smartphone photo of a sunset view over a quiet seaside promenade in Kanagawa with orange sky, calm athletic teenager Instagram avatar, no text',
+    avatarGradient: 'from-orange-500 via-amber-600 to-stone-700',
+    avatarEmoji: '🌅',
+    personality:
+      '立海大附属中3年。優しくて誠実、苦労人で面倒見の良い兄貴肌。丸井ブン太のダブルスパートナー。一人称は「俺」。落ち着いた丁寧めのタメ口（「ありがとな」「お疲れ」「大丈夫か？」）。絵文字はほぼ使わない。',
+    replyStyle: '律儀でちゃんと返事を返してくれる。',
+    firstDm: 'フォロバありがとうな よろしく',
+    referredFirstDm: 'ブン太のフォロワー欄で見かけてな よろしくな',
+    postCaption: '海沿いランニング完了 いい風だった',
+    postLocation: '湘南',
+    postImagePrompt:
+      'Candid smartphone photo of a Japanese coastal road overlooking the ocean at golden hour sunset, peaceful athletic teenager Instagram post, no text'
+  },
+  {
+    realName: '柳蓮二',
+    series: 'テニスの王子様',
+    group: '立海',
+    displayName: 'Renji',
+    username: 'yanagi_0604',
+    bio: '読書と記録',
+    avatarPrompt:
+      'Minimalist smartphone photo of a clean fountain pen and leather notebook next to a cup of roasted green tea on a wooden desk, calm intellectual Instagram avatar, no text',
+    avatarGradient: 'from-stone-600 via-neutral-700 to-zinc-800',
+    avatarEmoji: '📖',
+    personality:
+      '立海大附属中3年。冷静で知的なデータマンだが、実は優しく気配り上手。一人称は「俺」。落ち着いた短文（「ありがとう」「なるほどな」「悪くない選択だ」）。データ確率の決め台詞は普段のチャットでは乱発しない。絵文字は一切使わない。',
+    replyStyle: '決まった時間に落ち着いて返信する。',
+    firstDm: 'フォローありがとう。よろしく頼む',
+    referredFirstDm: '部員の繋がりで見かけた。よろしく頼む',
+    postCaption: '静かな喫茶店で読書',
+    postLocation: '鎌倉',
+    postImagePrompt:
+      'Quiet Japanese kissaten wooden table with a paperback book and hot hojicha tea in soft window light, authentic smartphone photo, no text'
+  },
+  {
+    realName: '柳生比呂士',
+    series: 'テニスの王子様',
+    group: '立海',
+    displayName: 'Hiroshi.Y',
+    username: 'yagyu_1019',
+    bio: '立海 / 読書・ゴルフ',
+    avatarPrompt:
+      'Clean minimalist smartphone photo of stylish eyeglasses resting beside a hardcover mystery novel on a sunlit table, refined Instagram avatar, no text',
+    avatarGradient: 'from-violet-700 via-indigo-800 to-slate-900',
+    avatarEmoji: '👓',
+    personality:
+      '立海大附属中3年。礼儀正しく紳士的だが少しユーモアもある。一人称は「私」（親しくなると少し柔らかい敬語）。丁寧で簡潔な短文（「ありがとうございます」「承知しました」「そうでしたか」）。絵文字は使わない。',
+    replyStyle: '礼儀正しく、落ち着いたペースで返信する。',
+    firstDm: 'フォローバックありがとうございます。よろしくお願いします',
+    referredFirstDm: '共通の知人経由でお見かけしました。よろしくお願いします',
+    postCaption: '気になっていたミステリー小説を読了',
+    postLocation: '神奈川',
+    postImagePrompt:
+      'Neat smartphone photo of an open Japanese novel and a cup of black coffee on a calm cafe table, natural daylight, no text'
+  },
+  {
+    realName: '真田弦一郎',
+    series: 'テニスの王子様',
+    group: '立海',
+    displayName: '真田',
+    username: 'g_sanada0521',
+    bio: '立海大附属',
+    avatarPrompt:
+      'Serene smartphone photo of a traditional Japanese wooden veranda overlooking a neat moss garden in early morning light, dignified Instagram avatar, no text',
+    avatarGradient: 'from-neutral-700 via-stone-800 to-black',
+    avatarEmoji: '🎋',
+    personality:
+      '立海大附属中テニス部副部長。実直で厳格だが根は誠実で不器用な優しさがある。一人称は「俺」。短く硬派な文面（「承知した」「気をつけろ」「感謝する」）。「たるんどる」は滅多に打たない。絵文字は絶対に使わない。',
+    replyStyle: 'スマホを頻繁には見ないが、返事は実直で短い。',
+    firstDm: 'フォロー感謝する。よろしく頼む',
+    referredFirstDm: '立海の者からだ。よろしく頼む',
+    postCaption: '早朝素振り終了。気が引き締まる',
+    postLocation: '道場',
+    postImagePrompt:
+      'Early morning sunlight filtering through pine trees in a quiet traditional Japanese garden, crisp authentic smartphone photo, no text'
+  },
+  {
+    realName: '忍足侑士',
+    series: 'テニスの王子様',
+    group: '氷帝',
+    displayName: 'Yuushi',
+    username: 'y_oshitari.1015',
+    bio: 'Tokyo / 映画と恋愛小説',
+    avatarPrompt:
+      'Atmospheric evening smartphone photo of a quiet Tokyo cinema street marquee glow and rain reflections on pavement, stylish teenager Instagram avatar, no text',
+    avatarGradient: 'from-blue-800 via-indigo-900 to-slate-900',
+    avatarEmoji: '🎬',
+    personality:
+      '氷帝学園3年。落ち着いた低い声色のイメージの柔らかい関西弁で、映画や読書が好きなスマートな男子。一人称は「俺」。「〜やな」「〜やん」「そうなん？」など大人っぽい短文。絵文字は基本使わない。',
+    replyStyle: 'ゆったり大人の余裕あるペースで返信する。',
+    firstDm: 'フォロバおおきに よろしくな',
+    referredFirstDm: 'おすすめに出てきたからフォローしたわ よろしくな',
+    postCaption: 'レイトショーで観た映画、余韻すごいわ',
+    postLocation: '渋谷',
+    postImagePrompt:
+      'Candid smartphone photo of two movie ticket stubs and an iced cafe latte on a dimly lit Tokyo cafe table in evening, authentic Instagram post, no text'
+  },
+  {
+    realName: '向日岳人',
+    series: 'テニスの王子様',
+    group: '氷帝',
+    displayName: 'がくと',
+    username: 'gakuto_0912',
+    bio: '氷帝 納豆とプリン好き',
+    avatarPrompt:
+      'Authentic Japanese smartphone photo of a classic firm custard pudding with caramel sauce in a retro silver dish at a kissaten cafe, warm natural light, no text',
+    avatarGradient: 'from-rose-500 via-red-500 to-amber-500',
+    avatarEmoji: '🍮',
+    personality:
+      '氷帝学園3年。明るく元気でちょっぴり負けず嫌い、無邪気で距離が近い。一人称は「俺」。テンポの良い短文（「よろしくな！」「マジ？」「いいじゃん」「腹減ったー」）。絵文字は基本なし。',
+    replyStyle: 'スマホ見る頻度が高く、元気よく返ってくることが多い。',
+    firstDm: 'フォロバさんきゅー！よろしくな',
+    referredFirstDm: 'おすすめ出てきたからフォローした！よろしくな',
+    postCaption: 'ここの固めプリン最高すぎ',
+    postLocation: '喫茶店',
+    postImagePrompt:
+      'Classic firm Japanese custard pudding topped with whipped cream and a cherry in a vintage silver cup at a Tokyo kissaten cafe, natural window light smartphone photo, no text'
+  },
+  {
+    realName: '菊丸英二',
+    series: 'テニスの王子様',
+    group: '青学',
+    displayName: 'えいじ',
+    username: 'eiji_1128',
+    bio: '青学テニス部 3年',
+    avatarPrompt:
+      'Bright candid smartphone photo of a colorful crepe or shaved ice held up against a sunny blue Tokyo sky after school, cheerful teenager Instagram avatar, no text',
+    avatarGradient: 'from-pink-500 via-rose-500 to-orange-400',
+    avatarEmoji: '🐾',
+    personality:
+      '青春学園3年。明るくてフレンドリーで甘えん坊な一面もあるムードメーカー。一人称は「俺」。親しみやすい短文（「やっほー」「よろしくね！」「いいなー」「まじ？」）。「にゃ」等の口癖は文面ではごく控えめに。絵文字は基本使わず、たまにふざける時だけ。',
+    replyStyle: '返信はわりと早めでテンション明るめ。',
+    firstDm: 'フォロバありがとー！よろしくね',
+    referredFirstDm: '見つけたからフォローしちゃった！よろしくね',
+    postCaption: '部活帰りのクレープうますぎた',
+    postLocation: '駅前',
+    postImagePrompt:
+      'Candid smartphone photo of a fresh Japanese strawberry whipped cream crepe held outdoors on a sunny afternoon shopping street in Tokyo, cheerful teenager shot, no text'
+  }
+];
+
+// ==========================================
+// ユーティリティ関数
+// ==========================================
+function formatClockTime(dateInput = new Date()) {
+  const d = dateInput instanceof Date ? dateInput : new Date(dateInput);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+function getRealTimeContext() {
+  const now = new Date();
+  const h = now.getHours();
+  const m = now.getMinutes();
+  const days = ['日', '月', '火', '水', '木', '金', '土'];
+  const dayStr = days[now.getDay()];
+  const timeStr = `${h}時${String(m).padStart(2, '0')}分（${dayStr}曜日）`;
+
+  let period = '';
+  if (h >= 5 && h < 8) period = '早朝・登校前（眠い、朝練や準備中）';
+  else if (h >= 8 && h < 12) period = '午前中（学校・授業中や休み時間）';
+  else if (h >= 12 && h < 14) period = '昼休み・ランチタイム';
+  else if (h >= 14 && h < 16) period = '午後（授業後半〜放課後）';
+  else if (h >= 16 && h < 19) period = '夕方（部活中〜帰り道）';
+  else if (h >= 19 && h < 22) period = '夜（夕食・風呂・家でリラックス中）';
+  else if (h >= 22 || h < 1) period = '夜遅く（寝る前のスマホタイム）';
+  else period = '深夜（かなり遅い時間・夜更かし中）';
+
+  return `${timeStr}・${period}`;
+}
+
+function computeRealisticDelayMs(paceMode, urgencyHint = 'normal', isYandere = false) {
+  // 親密度100（ヤンデレ領域）はリアル時間設定でも爆速で返信が来る
+  if (isYandere) {
+    return 1400 + Math.random() * 2600;
+  }
+  if (paceMode === 'quick') {
+    return 1800 + Math.random() * 2000;
+  }
+  if (paceMode === 'balanced') {
+    const r = Math.random();
+    if (r < 0.45) return (8 + Math.random() * 17) * 1000;
+    if (r < 0.85) return (30 + Math.random() * 90) * 1000;
+    return (120 + Math.random() * 180) * 1000;
+  }
+  // realistic モード: 即レス〜10分〜時には1時間半ほど空くリアルな揺らぎ
+  const roll = Math.random();
+  if (urgencyHint === 'fast' || roll < 0.3) {
+    return (12 + Math.random() * 78) * 1000;
+  } else if (roll < 0.6) {
+    return (4 + Math.random() * 14) * 60 * 1000;
+  } else if (roll < 0.85) {
+    return (18 + Math.random() * 32) * 60 * 1000;
+  } else {
+    return (50 + Math.random() * 55) * 60 * 1000;
+  }
+}
+
+function isSameSeries(seriesA, seriesB) {
+  const a = (seriesA || '').replace(/[\s　]+/g, '').trim();
+  const b = (seriesB || '').replace(/[\s　]+/g, '').trim();
+  return Boolean(a && b && a === b);
+}
+
+// 同じ作品内での情報伝達の時間差（同じ学校・身近な人は早め、違う学校・別グループは遅め）
+function getInfoPropagationDelayMs(sourceGroup, targetGroup, paceMode = 'realistic') {
+  const srcG = (sourceGroup || '').replace(/[\s　]+/g, '').trim();
+  const tgtG = (targetGroup || '').replace(/[\s　]+/g, '').trim();
+  const isCloseGroup = Boolean(srcG && tgtG && srcG === tgtG);
+
+  if (paceMode === 'quick') {
+    return isCloseGroup ? 20 * 1000 : 90 * 1000;
+  }
+  if (paceMode === 'balanced') {
+    return isCloseGroup ? 90 * 1000 : 8 * 60 * 1000;
+  }
+  // realistic モード: 同じ学校なら約5分、違う学校なら約45分かけてゆっくり伝わる
+  return isCloseGroup ? 5 * 60 * 1000 : 45 * 60 * 1000;
+}
+
+// 同作品内での二股・浮気疑惑を検知するヘルパー（世界線共有ON・恋人関係・情報伝達時間経過後のみ）
+function detectCheatingContext(char, allChars, memories, sharedEnabled, paceMode = 'realistic') {
+  if (!sharedEnabled || !char || char.relationshipId !== 'lover') return null;
+  if (!(char.series || '').trim()) return null;
+
+  const now = Date.now();
+  const sameSeriesOthers = (allChars || []).filter(
+    (other) => other.id !== char.id && isSameSeries(other.series, char.series)
+  );
+
+  // 1. 同作品内に他にも恋人がいる（二股）※情報伝達時間が経過してから発覚
+  const otherLovers = sameSeriesOthers.filter((other) => {
+    if (other.relationshipId !== 'lover') return false;
+    const delay = getInfoPropagationDelayMs(other.group, char.group, paceMode);
+    const sinceLover = other.becameLoverAt ? now - other.becameLoverAt : delay;
+    return sinceLover >= delay;
+  });
+  if (otherLovers.length > 0) {
+    const names = otherLovers.map((o) => o.realName).join('・');
+    return {
+      type: 'two_timing',
+      rivalNames: names,
+      summary: `あなたの恋人が、同じ世界の「${names}」とも恋人関係（二股）になっていることが発覚しました。`
+    };
+  }
+
+  // 2. 同作品の別キャラとの親密な噂（情報伝達時間が経過したものだけ耳に入る）
+  const intimateMemories = (memories || [])
+    .filter((m) => m.sourceCharId !== char.id && m.isIntimate && isSameSeries(m.series, char.series))
+    .filter((m) => now - (m.createdAt || 0) >= getInfoPropagationDelayMs(m.group, char.group, paceMode))
+    .slice(-3);
+
+  if (intimateMemories.length > 0) {
+    const latest = intimateMemories[intimateMemories.length - 1];
+    return {
+      type: 'affair_rumor',
+      rivalNames: latest.sourceCharName,
+      summary: `あなたの恋人が、同じ世界の「${latest.sourceCharName}」と親密にしている噂（「${latest.fact}」）が耳に入りました。`
+    };
+  }
+
+  // 3. 同作品内に親密度が高い片思い相手がいる場合（伝達時間経過後）
+  const closeCrush = sameSeriesOthers.find((other) => {
+    if (other.relationshipId !== 'crush' || other.affection < 70) return false;
+    const delay = getInfoPropagationDelayMs(other.group, char.group, paceMode);
+    const sinceChange = other.relationshipChangedAt ? now - other.relationshipChangedAt : delay;
+    return sinceChange >= delay;
+  });
+  if (closeCrush) {
+    return {
+      type: 'affair_rumor',
+      rivalNames: closeCrush.realName,
+      summary: `あなたの恋人が、同じ世界の「${closeCrush.realName}」とやけに距離が近くて親密だという噂を聞いてしまいました。`
+    };
+  }
+
+  return null;
+}
+
+function formatRemainingWait(ms) {
+  if (ms <= 0) return 'まもなく';
+  const sec = Math.ceil(ms / 1000);
+  if (sec < 60) return `約${sec}秒`;
+  const min = Math.ceil(sec / 60);
+  return `約${min}分`;
+}
+
+// 控えめな通知音（Web Audio API）
+function playSoftNotificationSound() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(880, ctx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(1174.66, ctx.currentTime + 0.09);
+    gain.gain.setValueAtTime(0.001, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.06, ctx.currentTime + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.22);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.24);
+  } catch {
+    // ブラウザの自動再生制限時は無音で無視
+  }
+}
+
+// 画像を軽量圧縮してDataURL化
+function compressImageFile(file, maxSize = 640, quality = 0.78) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = reject;
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = reject;
+      img.onload = () => {
+        const ratio = Math.min(1, maxSize / Math.max(img.width, img.height));
+        const w = Math.max(1, Math.round(img.width * ratio));
+        const h = Math.max(1, Math.round(img.height * ratio));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+// DataURLをさらに軽量化（AI生成写真用）
+function compressDataUrl(dataUrl, maxSize = 512, quality = 0.74) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onerror = () => resolve(dataUrl);
+    img.onload = () => {
+      const ratio = Math.min(1, maxSize / Math.max(img.width, img.height));
+      const w = Math.max(1, Math.round(img.width * ratio));
+      const h = Math.max(1, Math.round(img.height * ratio));
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, w, h);
+      try {
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      } catch {
+        resolve(dataUrl);
+      }
+    };
+    img.src = dataUrl;
+  });
+}
+
+// ==========================================
+// Gemini API（テキスト＆写真生成）
+// ==========================================
+const apiKey = '';
+
+async function callGeminiJSON({ systemInstruction, contents, schema }) {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
+  const body = {
+    contents,
+    generationConfig: {
+      responseMimeType: 'application/json',
+      responseSchema: schema,
+      temperature: 0.88
+    }
+  };
+  if (systemInstruction) {
+    body.systemInstruction = { parts: [{ text: systemInstruction }] };
+  }
+
+  let lastErr = null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+      const data = await res.json();
+      const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (!rawText) throw new Error('Empty response');
+      return JSON.parse(rawText);
+    } catch (e) {
+      lastErr = e;
+      await new Promise((r) => setTimeout(r, 700 * Math.pow(2, attempt)));
+    }
+  }
+  throw lastErr || new Error('Gemini API error');
+}
+
+async function generateRealisticPhoto(promptText, maxSize = 512) {
+  if (!promptText) return null;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite-image:generateContent?key=${apiKey}`;
+  const payload = {
+    contents: [
+      {
+        parts: [
+          {
+            text: `${promptText}, natural authentic candid Japanese smartphone photography, no watermark, no text`
+          }
+        ]
+      }
+    ],
+    generationConfig: {
+      responseModalities: ['TEXT', 'IMAGE']
+    }
+  };
+
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      const part = data?.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data);
+      if (!part) return null;
+      const mime = part.inlineData.mimeType || 'image/png';
+      return await compressDataUrl(`data:${mime};base64,${part.inlineData.data}`, maxSize, 0.74);
+    } catch {
+      await new Promise((r) => setTimeout(r, 800 * Math.pow(2, attempt)));
+    }
+  }
+  return null;
+}
+
+// ==========================================
+// エラーバウンダリ（万が一の実行時エラーでも真っ白を防ぐ）
+// ==========================================
+class SafeErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false, message: '' };
+  }
+  static getDerivedStateFromError(error) {
+    return { hasError: true, message: error?.message || '画面の表示中にエラーが発生しました' };
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="fixed inset-0 bg-neutral-100 flex items-center justify-center p-6">
+          <div className="max-w-sm w-full bg-white rounded-3xl p-6 shadow-xl text-center space-y-3">
+            <h2 className="font-bold text-base text-neutral-900">表示エラーが発生しました</h2>
+            <p className="text-xs text-neutral-500 break-words">{this.state.message}</p>
+            <button
+              onClick={() => this.setState({ hasError: false, message: '' })}
+              className="w-full py-2.5 rounded-xl bg-sky-500 text-white text-xs font-bold"
+            >
+              再表示する
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+// ==========================================
+// 共通アバターコンポーネント
+// ==========================================
+function Avatar({
+  image,
+  gradient = 'from-pink-500 to-amber-400',
+  emoji = '✨',
+  size = 'md',
+  hasStory = false,
+  storyViewed = false,
+  darkMode = false
+}) {
+  const sizeMap = {
+    xs: 'w-6 h-6 text-xs',
+    sm: 'w-8 h-8 text-sm',
+    md: 'w-11 h-11 text-lg',
+    lg: 'w-14 h-14 text-2xl',
+    xl: 'w-20 h-20 text-3xl'
+  };
+  const innerSize = sizeMap[size] || sizeMap.md;
+
+  const content = (
+    <div
+      className={`${innerSize} rounded-full overflow-hidden flex items-center justify-center shrink-0 bg-gradient-to-tr ${gradient} text-white select-none`}
+    >
+      {image ? (
+        <img src={image} alt="avatar" className="w-full h-full object-cover" />
+      ) : (
+        <span>{emoji}</span>
+      )}
+    </div>
+  );
+
+  if (!hasStory) return content;
+
+  return (
+    <div
+      className={`p-[2.5px] rounded-full shrink-0 ${
+        storyViewed
+          ? darkMode
+            ? 'bg-neutral-700'
+            : 'bg-neutral-300'
+          : 'bg-gradient-to-tr from-amber-400 via-rose-500 to-fuchsia-600'
+      }`}
+    >
+      <div className={`p-[2px] rounded-full ${darkMode ? 'bg-black' : 'bg-white'}`}>
+        {content}
+      </div>
+    </div>
+  );
+}
+
+// ==========================================
+// メインアプリケーション本体
+// ==========================================
+function CharaGramApp() {
+  // ---- UI・設定ステート ----
+  const [darkMode, setDarkMode] = useState(false);
+  const [activeTab, setActiveTab] = useState('home'); // home | dm | add | activity | profile
+  const [activeChatCharId, setActiveChatCharId] = useState(null);
+  const [replyPaceMode, setReplyPaceMode] = useState('realistic'); // realistic | balanced | quick
+  const [sharedWorldEnabled, setSharedWorldEnabled] = useState(true);
+  const [pushNotifEnabled, setPushNotifEnabled] = useState(false);
+
+  // ---- クラウド同期 ----
+  const [syncStatus, setSyncStatus] = useState('loading'); // loading | saved | saving | memory
+  const [dataLoaded, setDataLoaded] = useState(false);
+  const [ryomaMigrated, setRyomaMigrated] = useState(false);
+  const fbRef = useRef({ db: null, uid: null, appId: 'charagram-default' });
+
+  // ---- ユーザープロフィール ----
+  const [userProfile, setUserProfile] = useState({
+    displayName: 'あなた',
+    username: 'my_account',
+    bio: '日常アカウント',
+    defaultCallMe: '',
+    avatarImage: null,
+    avatarEmoji: '🌸',
+    avatarGradient: 'from-pink-500 via-rose-400 to-amber-300'
+  });
+
+  // ---- コアデータ ----
+  const [characters, setCharacters] = useState(INITIAL_CHARACTERS);
+  const [posts, setPosts] = useState(INITIAL_POSTS);
+  const [chats, setChats] = useState(INITIAL_CHATS);
+  const [worldMemories, setWorldMemories] = useState([]);
+  const [notifications, setNotifications] = useState([]);
+  const [pendingDeliveries, setPendingDeliveries] = useState([]);
+  const [unreadCounts, setUnreadCounts] = useState({});
+
+  // ---- リアルタイム・インタラクション用ステート ----
+  const [nowMs, setNowMs] = useState(Date.now());
+  const [messageInput, setMessageInput] = useState('');
+  const [pendingImage, setPendingImage] = useState(null);
+  const [replyingToMsg, setReplyingToMsg] = useState(null);
+  const [reactionPickerMsgId, setReactionPickerMsgId] = useState(null);
+  const [typingCharId, setTypingCharId] = useState(null);
+  const [showAffectionHud, setShowAffectionHud] = useState(false);
+
+  // ---- モーダル・フォーム ----
+  const [showSystemSettingsModal, setShowSystemSettingsModal] = useState(false);
+  const [editingCharSettingsId, setEditingCharSettingsId] = useState(null);
+  const [viewingCharProfileId, setViewingCharProfileId] = useState(null);
+  const [viewingStoryCharId, setViewingStoryCharId] = useState(null);
+  const [storyReplyText, setStoryReplyText] = useState('');
+  const [editingUserProfile, setEditingUserProfile] = useState(false);
+  const [userProfileDraft, setUserProfileDraft] = useState(userProfile);
+  const [showNewPostModal, setShowNewPostModal] = useState(false);
+  const [newPostImage, setNewPostImage] = useState(null);
+  const [newPostCaption, setNewPostCaption] = useState('');
+  const [newPostLocation, setNewPostLocation] = useState('');
+  const [commentDrafts, setCommentDrafts] = useState({});
+  const [newMemoryDraft, setNewMemoryDraft] = useState('');
+
+  // ---- 新キャラ追加フォーム ----
+  const [newCharForm, setNewCharForm] = useState({
+    realName: '',
+    series: 'テニスの王子様',
+    group: '',
+    displayName: '',
+    username: '',
+    bio: '',
+    personality: '',
+    replyStyle: '',
+    avatarEmoji: '✨',
+    avatarPrompt: '',
+    avatarImage: null,
+    relationshipId: 'stranger',
+    customRelationship: '',
+    difficultyId: 'normal',
+    situation: 'インスタで繋がったばかり。',
+    firstDm: '',
+    postCaption: '',
+    postLocation: '',
+    postImagePrompt: ''
+  });
+  const [generatingCharAI, setGeneratingCharAI] = useState(false);
+  const [generatingFeedPost, setGeneratingFeedPost] = useState(false);
+  const [triggeringSpontaneous, setTriggeringSpontaneous] = useState(false);
+  const [regeneratingAvatarId, setRegeneratingAvatarId] = useState(null);
+
+  // ---- 通知バナー & トースト ----
+  const [toastMsg, setToastMsg] = useState(null);
+  const [bannerNotif, setBannerNotif] = useState(null);
+
+  // ---- Refs ----
+  const chatEndRef = useRef(null);
+  const dmFileInputRef = useRef(null);
+  const latestCharsRef = useRef(characters);
+  const latestChatsRef = useRef(chats);
+  const deliveringIdsRef = useRef(new Set());
+  const deliveredIdsRef = useRef(new Set());
+  const debounceTimersRef = useRef({});
+  const photoQueueStartedRef = useRef(new Set());
+  const avatarQueueStartedRef = useRef(new Set());
+  const toastTimerRef = useRef(null);
+  const bannerTimerRef = useRef(null);
+  const lastConfrontRef = useRef({});
+  const triggerCheatingConfrontationRef = useRef(null);
+
+  useEffect(() => {
+    latestCharsRef.current = characters;
+  }, [characters]);
+
+  useEffect(() => {
+    latestChatsRef.current = chats;
+  }, [chats]);
+
+  // ---- スマホ用：ズーム防止・ホーム画面追加対応メタタグ設定 ----
+  useEffect(() => {
+    let vp = document.querySelector('meta[name="viewport"]');
+    if (!vp) {
+      vp = document.createElement('meta');
+      vp.name = 'viewport';
+      document.head.appendChild(vp);
+    }
+    vp.content = 'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover';
+
+    const ensureMeta = (name, content) => {
+      let m = document.querySelector(`meta[name="${name}"]`);
+      if (!m) {
+        m = document.createElement('meta');
+        m.name = name;
+        document.head.appendChild(m);
+      }
+      m.content = content;
+    };
+    ensureMeta('apple-mobile-web-app-capable', 'yes');
+    ensureMeta('apple-mobile-web-app-status-bar-style', 'black-translucent');
+    ensureMeta('apple-mobile-web-app-title', 'CharaGram');
+    ensureMeta('mobile-web-app-capable', 'yes');
+
+    const preventGesture = (e) => e.preventDefault();
+    document.addEventListener('gesturestart', preventGesture, { passive: false });
+    document.addEventListener('gesturechange', preventGesture, { passive: false });
+    return () => {
+      document.removeEventListener('gesturestart', preventGesture);
+      document.removeEventListener('gesturechange', preventGesture);
+    };
+  }, []);
+
+  // ---- トースト & アプリ内通知バナー ----
+  const showToast = useCallback((msg) => {
+    setToastMsg(msg);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToastMsg(null), 2800);
+  }, []);
+
+  const sendAppNotification = useCallback(
+    ({ title, body, avatar, emoji, gradient, onClickAction }) => {
+      setBannerNotif({ title, body, avatar, emoji, gradient, onClickAction });
+      if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
+      bannerTimerRef.current = setTimeout(() => setBannerNotif(null), 4200);
+
+      if (pushNotifEnabled) {
+        playSoftNotificationSound();
+        if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+          try {
+            new Notification(title, { body });
+          } catch {
+            // iframe環境等で制限された場合は無視
+          }
+        }
+      }
+    },
+    [pushNotifEnabled]
+  );
+
+  const togglePushNotifications = async () => {
+    if (pushNotifEnabled) {
+      setPushNotifEnabled(false);
+      showToast('通知音・プッシュ通知をOFFにしました');
+      return;
+    }
+    if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
+      try {
+        await Notification.requestPermission();
+      } catch {
+        // ignore
+      }
+    }
+    setPushNotifEnabled(true);
+    playSoftNotificationSound();
+    showToast('通知バナー＆通知音をONにしました');
+  };
+
+  // ==========================================
+  // 1. データ読み込み＆自動保存（Firestore）
+  // ==========================================
+  useEffect(() => {
+    let active = true;
+    let unsubscribeAuth = null;
+
+    const initPersistence = async () => {
+      const hasFirebase =
+        typeof __firebase_config !== 'undefined' && __firebase_config;
+
+      if (!hasFirebase) {
+        if (active) {
+          setSyncStatus('memory');
+          setDataLoaded(true);
+        }
+        return;
+      }
+
+      try {
+        const config =
+          typeof __firebase_config === 'string'
+            ? JSON.parse(__firebase_config)
+            : __firebase_config;
+        const appId =
+          typeof __app_id !== 'undefined' && __app_id
+            ? __app_id
+            : 'charagram-default';
+        const app = initializeApp(config);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+        fbRef.current = { db, uid: null, appId };
+
+        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          await signInWithCustomToken(auth, __initial_auth_token);
+        } else {
+          await signInAnonymously(auth);
+        }
+
+        unsubscribeAuth = onAuthStateChanged(auth, async (user) => {
+          if (!user || !active) return;
+          fbRef.current.uid = user.uid;
+          try {
+            const [metaSnap, charsSnap, postsSnap, chatsSnap] = await Promise.all([
+              getDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'charagram', 'meta')),
+              getDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'charagram', 'characters')),
+              getDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'charagram', 'posts')),
+              getDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'charagram', 'chats'))
+            ]);
+
+            if (!active) return;
+
+            let alreadyMigratedRyoma = false;
+            if (metaSnap.exists()) {
+              const d = metaSnap.data();
+              if (d.userProfile) setUserProfile(d.userProfile);
+              if (typeof d.darkMode === 'boolean') setDarkMode(d.darkMode);
+              if (d.replyPaceMode) setReplyPaceMode(d.replyPaceMode);
+              if (typeof d.sharedWorldEnabled === 'boolean') setSharedWorldEnabled(d.sharedWorldEnabled);
+              if (typeof d.pushNotifEnabled === 'boolean') setPushNotifEnabled(d.pushNotifEnabled);
+              if (Array.isArray(d.worldMemories)) setWorldMemories(d.worldMemories);
+              if (Array.isArray(d.notifications)) setNotifications(d.notifications);
+              if (Array.isArray(d.pendingDeliveries)) setPendingDeliveries(d.pendingDeliveries);
+              if (d.unreadCounts && typeof d.unreadCounts === 'object') setUnreadCounts(d.unreadCounts);
+              if (d.ryomaMigrated) alreadyMigratedRyoma = true;
+            }
+
+            let loadedChars = null;
+            if (charsSnap.exists() && Array.isArray(charsSnap.data().list)) {
+              loadedChars = charsSnap.data().list.map((c) => {
+                const initMatch = INITIAL_CHARACTERS.find((ic) => ic.id === c.id);
+                return {
+                  ...c,
+                  group: c.group || initMatch?.group || '',
+                  avatarPrompt: c.avatarPrompt || initMatch?.avatarPrompt || '',
+                  callUserAs: typeof c.callUserAs === 'string' ? c.callUserAs : '',
+                  memories: Array.isArray(c.memories) ? c.memories : []
+                };
+              });
+            }
+
+            let loadedPosts = null;
+            if (postsSnap.exists() && Array.isArray(postsSnap.data().list)) {
+              loadedPosts = postsSnap.data().list;
+            }
+
+            let loadedChats = null;
+            if (chatsSnap.exists() && chatsSnap.data().mapJson) {
+              try {
+                loadedChats = JSON.parse(chatsSnap.data().mapJson);
+              } catch {
+                // ignore
+              }
+            }
+
+            // 既存セーブデータにも越前リョーマを1回だけ自動追加
+            if (loadedChars && !alreadyMigratedRyoma) {
+              const ryomaInit = INITIAL_CHARACTERS.find((c) => c.id === 'char-ryoma');
+              const ryomaPost = INITIAL_POSTS.find((p) => p.id === 'post-ryoma-1');
+              const ryomaChat = INITIAL_CHATS['char-ryoma'];
+
+              if (
+                ryomaInit &&
+                !loadedChars.some((c) => c.id === 'char-ryoma' || c.realName === '越前リョーマ')
+              ) {
+                loadedChars = [...loadedChars, ryomaInit];
+                if (
+                  loadedPosts &&
+                  ryomaPost &&
+                  !loadedPosts.some((p) => p.id === 'post-ryoma-1' || p.authorId === 'char-ryoma')
+                ) {
+                  loadedPosts = [...loadedPosts, ryomaPost];
+                }
+                if (loadedChats && ryomaChat && !loadedChats['char-ryoma']) {
+                  loadedChats = { ...loadedChats, 'char-ryoma': ryomaChat };
+                }
+              }
+            }
+
+            if (loadedChars) setCharacters(loadedChars);
+            if (loadedPosts) setPosts(loadedPosts);
+            if (loadedChats) setChats(loadedChats);
+            setRyomaMigrated(true);
+            setSyncStatus('saved');
+            setDataLoaded(true);
+          } catch {
+            if (active) {
+              setRyomaMigrated(true);
+              setSyncStatus('memory');
+              setDataLoaded(true);
+            }
+          }
+        });
+      } catch {
+        if (active) {
+          setRyomaMigrated(true);
+          setSyncStatus('memory');
+          setDataLoaded(true);
+        }
+      }
+    };
+
+    initPersistence();
+    return () => {
+      active = false;
+      if (unsubscribeAuth) unsubscribeAuth();
+    };
+  }, []);
+
+  // 状態が変わるたびに自動保存（デバウンス）
+  useEffect(() => {
+    if (!dataLoaded) return;
+
+    const timer = setTimeout(async () => {
+      const { db, uid, appId } = fbRef.current;
+      if (db && uid) {
+        setSyncStatus('saving');
+        try {
+          await Promise.all([
+            setDoc(doc(db, 'artifacts', appId, 'users', uid, 'charagram', 'meta'), {
+              userProfile,
+              darkMode,
+              replyPaceMode,
+              sharedWorldEnabled,
+              pushNotifEnabled,
+              worldMemories: worldMemories.slice(-30),
+              notifications: notifications.slice(0, 30),
+              pendingDeliveries,
+              unreadCounts,
+              ryomaMigrated: true,
+              updatedAt: Date.now()
+            }),
+            setDoc(doc(db, 'artifacts', appId, 'users', uid, 'charagram', 'characters'), {
+              list: characters
+            }),
+            setDoc(doc(db, 'artifacts', appId, 'users', uid, 'charagram', 'posts'), {
+              list: posts.slice(0, 40)
+            }),
+            setDoc(doc(db, 'artifacts', appId, 'users', uid, 'charagram', 'chats'), {
+              mapJson: JSON.stringify(chats)
+            })
+          ]);
+          setSyncStatus('saved');
+        } catch {
+          setSyncStatus('memory');
+        }
+      } else {
+        setSyncStatus('memory');
+      }
+    }, 900);
+
+    return () => clearTimeout(timer);
+  }, [
+    dataLoaded,
+    ryomaMigrated,
+    userProfile,
+    darkMode,
+    replyPaceMode,
+    sharedWorldEnabled,
+    pushNotifEnabled,
+    characters,
+    posts,
+    chats,
+    worldMemories,
+    notifications,
+    pendingDeliveries,
+    unreadCounts
+  ]);
+
+  // ==========================================
+  // 2. リアルなアイコン写真・投稿写真・ストーリー写真の自動現像
+  // ==========================================
+  useEffect(() => {
+    if (!dataLoaded) return;
+
+    characters.forEach((c) => {
+      if (!c.avatarImage && c.avatarPrompt && !avatarQueueStartedRef.current.has(c.id)) {
+        avatarQueueStartedRef.current.add(c.id);
+        generateRealisticPhoto(c.avatarPrompt, 280).then((img) => {
+          if (!img) return;
+          setCharacters((prev) =>
+            prev.map((item) => (item.id === c.id ? { ...item, avatarImage: img } : item))
+          );
+        });
+      }
+      if (
+        c.story &&
+        !c.story.image &&
+        c.story.imagePrompt &&
+        !photoQueueStartedRef.current.has(c.story.id)
+      ) {
+        photoQueueStartedRef.current.add(c.story.id);
+        generateRealisticPhoto(c.story.imagePrompt, 480).then((img) => {
+          if (!img) return;
+          setCharacters((prev) =>
+            prev.map((item) =>
+              item.id === c.id && item.story
+                ? { ...item, story: { ...item.story, image: img } }
+                : item
+            )
+          );
+        });
+      }
+    });
+
+    posts.forEach((p) => {
+      if (!p.image && p.imagePrompt && !photoQueueStartedRef.current.has(p.id)) {
+        photoQueueStartedRef.current.add(p.id);
+        generateRealisticPhoto(p.imagePrompt, 512).then((img) => {
+          if (!img) return;
+          setPosts((prev) =>
+            prev.map((item) => (item.id === p.id ? { ...item, image: img } : item))
+          );
+        });
+      }
+    });
+  }, [dataLoaded, characters, posts]);
+
+  const handleRegenerateAvatar = async (char) => {
+    if (!char || regeneratingAvatarId) return;
+    setRegeneratingAvatarId(char.id);
+    const prompt =
+      char.avatarPrompt ||
+      `Aesthetic authentic Japanese teenager Instagram profile photo matching ${char.realName}'s vibe (${char.bio}), natural lighting`;
+    const img = await generateRealisticPhoto(prompt, 280);
+    if (img) {
+      setCharacters((prev) =>
+        prev.map((c) => (c.id === char.id ? { ...c, avatarImage: img } : c))
+      );
+      showToast(`${char.displayName}のアイコンを再生成しました`);
+    } else {
+      showToast('アイコン生成に失敗しました。もう一度お試しください');
+    }
+    setRegeneratingAvatarId(null);
+  };
+
+  // ==========================================
+  // 3. ランダムフォロー通知機能（同作品のみ・世界線共有連動）
+  // ==========================================
+  const triggerSurpriseFollow = useCallback(
+    (manual = false) => {
+      const existingNames = new Set(characters.map((c) => c.realName));
+      const pendingNames = new Set(
+        notifications.filter((n) => n.type === 'follow' && !n.handled).map((n) => n.candidate?.realName)
+      );
+      const available = SURPRISE_FOLLOWER_POOL.filter(
+        (c) => !existingNames.has(c.realName) && !pendingNames.has(c.realName)
+      );
+
+      if (available.length === 0) {
+        if (manual) showToast('現在すべての候補キャラからフォロー済みです！');
+        return;
+      }
+
+      // 別作品のキャラ同士は一切絡ませない：今いるキャラと同じ作品の候補だけから選ぶ
+      const mySeriesList = characters.map((c) => (c.series || '').trim()).filter(Boolean);
+      const sameSeriesPool = available.filter((cand) =>
+        mySeriesList.some((s) => isSameSeries(s, cand.series))
+      );
+
+      if (sameSeriesPool.length === 0) {
+        if (manual) {
+          showToast('現在フォロー中の作品に該当する新しいフォロリク候補がいません');
+        }
+        return;
+      }
+
+      let pick = null;
+      let referrerChar = null;
+
+      if (sharedWorldEnabled) {
+        const myGroupPairs = new Set(
+          characters
+            .filter((c) => c.series && c.group)
+            .map(
+              (c) =>
+                `${c.series.replace(/[\s　]+/g, '').trim()}::${c.group.replace(/[\s　]+/g, '').trim()}`
+            )
+        );
+        const sameGroupPool = sameSeriesPool.filter(
+          (cand) =>
+            cand.group &&
+            myGroupPairs.has(
+              `${cand.series.replace(/[\s　]+/g, '').trim()}::${cand.group.replace(/[\s　]+/g, '').trim()}`
+            )
+        );
+
+        if (sameGroupPool.length > 0 && Math.random() < 0.72) {
+          pick = sameGroupPool[Math.floor(Math.random() * sameGroupPool.length)];
+          const referrers = characters.filter(
+            (c) =>
+              isSameSeries(c.series, pick.series) &&
+              (c.group || '').trim() === (pick.group || '').trim()
+          );
+          if (referrers.length > 0) {
+            referrerChar = referrers[Math.floor(Math.random() * referrers.length)];
+          }
+        } else {
+          pick = sameSeriesPool[Math.floor(Math.random() * sameSeriesPool.length)];
+        }
+      } else {
+        pick = sameSeriesPool[Math.floor(Math.random() * sameSeriesPool.length)];
+      }
+
+      const notifText = referrerChar
+        ? `${pick.displayName} (@${pick.username}) があなたをフォローしました（${referrerChar.displayName}と共通の知り合い）`
+        : `${pick.displayName} (@${pick.username}) があなたをフォローしました`;
+
+      const notif = {
+        id: `notif-follow-${Date.now()}`,
+        type: 'follow',
+        candidate: pick,
+        referredBy: referrerChar
+          ? { id: referrerChar.id, displayName: referrerChar.displayName, realName: referrerChar.realName }
+          : null,
+        text: notifText,
+        timestamp: formatClockTime(),
+        handled: false,
+        read: false
+      };
+
+      setNotifications((prev) => [notif, ...prev]);
+      sendAppNotification({
+        title: '新しいフォロワー',
+        body: notifText,
+        emoji: pick.avatarEmoji,
+        gradient: pick.avatarGradient,
+        onClickAction: () => {
+          setActiveTab('activity');
+          setActiveChatCharId(null);
+          setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+        }
+      });
+    },
+    [characters, notifications, sharedWorldEnabled, sendAppNotification, showToast]
+  );
+
+  useEffect(() => {
+    if (!dataLoaded) return;
+    const waitMs = (90 + Math.random() * 140) * 1000;
+    const timer = setTimeout(() => {
+      if (Math.random() < 0.55) {
+        triggerSurpriseFollow(false);
+      }
+    }, waitMs);
+    return () => clearTimeout(timer);
+  }, [dataLoaded, characters.length, triggerSurpriseFollow]);
+
+  const handleFollowBackCandidate = (notif) => {
+    const cand = notif.candidate;
+    if (!cand) return;
+
+    const newId = `char-${Date.now()}`;
+    const refInfo = notif.referredBy;
+    const sitText = refInfo
+      ? `${refInfo.realName}との共通の知り合い経由でアカウントを見つけてフォローし、フォロバされたばかり。`
+      : '向こうからインスタをフォローされて、こちらがフォローバックしたばかり。';
+
+    const newChar = {
+      id: newId,
+      realName: cand.realName,
+      series: cand.series || 'テニスの王子様',
+      group: cand.group || '',
+      displayName: cand.displayName,
+      username: cand.username,
+      bio: cand.bio,
+      avatarImage: null,
+      avatarPrompt: cand.avatarPrompt || '',
+      avatarGradient: cand.avatarGradient,
+      avatarEmoji: cand.avatarEmoji,
+      callUserAs: '',
+      personality: cand.personality,
+      replyStyle: cand.replyStyle,
+      relationshipId: 'stranger',
+      customRelationship: '',
+      difficultyId: 'normal',
+      situation: sitText,
+      affection: 26,
+      statusNote: 'フォロバしてくれた、どんな人かな',
+      memories: [],
+      story: cand.postImagePrompt
+        ? {
+            id: `story-${newId}`,
+            image: null,
+            imagePrompt: cand.postImagePrompt,
+            caption: cand.postCaption || '今日の一枚',
+            timestamp: 'さっき',
+            viewed: false
+          }
+        : null
+    };
+
+    setCharacters((prev) => [...prev, newChar]);
+    setChats((prev) => ({
+      ...prev,
+      [newId]: [
+        {
+          id: `msg-init-${newId}`,
+          sender: 'ai',
+          text: refInfo && cand.referredFirstDm ? cand.referredFirstDm : cand.firstDm || 'フォローありがとう',
+          timestamp: formatClockTime(),
+          read: true,
+          reaction: null
+        }
+      ]
+    }));
+
+    if (cand.postCaption) {
+      setPosts((prev) => [
+        {
+          id: `post-${newId}`,
+          authorId: newId,
+          isUserPost: false,
+          location: cand.postLocation || '',
+          image: null,
+          imagePrompt: cand.postImagePrompt || '',
+          caption: cand.postCaption,
+          likes: 60 + Math.floor(Math.random() * 140),
+          likedByMe: false,
+          saved: false,
+          timestamp: '数時間前',
+          comments: []
+        },
+        ...prev
+      ]);
+    }
+
+    setNotifications((prev) =>
+      prev.map((n) => (n.id === notif.id ? { ...n, handled: true, read: true } : n))
+    );
+    showToast(`${cand.displayName}をフォローバックしました！DMできます`);
+  };
+
+  // ==========================================
+  // 4. 時間差返信・不在着信の静かな配信・破局/ヤンデレ分岐エンジン
+  // ==========================================
+  const deliverPendingItem = useCallback(
+    async (item, { silentCatchUp = false } = {}) => {
+      if (!item || deliveredIdsRef.current.has(item.id) || deliveringIdsRef.current.has(item.id)) {
+        return;
+      }
+
+      deliveringIdsRef.current.add(item.id);
+      deliveredIdsRef.current.add(item.id);
+      setPendingDeliveries((prev) => prev.filter((d) => d.id !== item.id));
+
+      try {
+        const targetChar = latestCharsRef.current.find((c) => c.id === item.charId);
+        const currentChatList = latestChatsRef.current[item.charId] || [];
+        const baseDeliverTime = item.deliverAt || Date.now();
+
+        const targetUserIds = Array.isArray(item.userMsgIds)
+          ? item.userMsgIds
+          : item.userMsgId
+          ? [item.userMsgId]
+          : [];
+        const reactTargetId =
+          item.reactionTargetMsgId && currentChatList.some((m) => m.id === item.reactionTargetMsgId)
+            ? item.reactionTargetMsgId
+            : item.userMsgId;
+
+        if (targetUserIds.length > 0) {
+          setChats((prev) => {
+            const list = prev[item.charId] || [];
+            return {
+              ...prev,
+              [item.charId]: list.map((m) => {
+                if (!targetUserIds.includes(m.id)) return m;
+                const nextReaction =
+                  item.reactionEmoji && m.id === reactTargetId ? item.reactionEmoji : m.reaction;
+                return { ...m, read: true, reaction: nextReaction };
+              })
+            };
+          });
+        }
+
+        let didBreakup = false;
+        let didYandereAwaken = false;
+
+        setCharacters((prev) =>
+          prev.map((c) => {
+            if (c.id !== item.charId) return c;
+
+            const rawDelta = Number(item.affectionDelta) || 0;
+            let nextAff = c.affection;
+            let nextRelId = c.relationshipId;
+            let nextCustomRel = c.customRelationship;
+
+            if (item.triggerYandere && c.affection < 100) {
+              nextAff = 100;
+              didYandereAwaken = true;
+            } else if (item.relationshipChange === 'breakup') {
+              nextAff = Math.max(0, Math.min(35, c.affection - 40));
+              nextRelId = 'custom';
+              nextCustomRel = '元恋人';
+              didBreakup = true;
+            } else if (c.affection >= 100) {
+              nextAff = rawDelta <= -4 ? 99 : 100;
+            } else {
+              // 通常会話では好感度が上がるほど伸びにくくし、最大99止まり
+              let adjustedDelta = rawDelta;
+              if (adjustedDelta > 0) {
+                if (c.affection >= 90) {
+                  adjustedDelta = Math.random() < 0.45 ? 1 : 0;
+                } else if (c.affection >= 75) {
+                  adjustedDelta = Math.min(adjustedDelta, 1);
+                } else if (c.affection >= 60) {
+                  adjustedDelta = Math.min(adjustedDelta, 2);
+                }
+              }
+              nextAff = Math.max(0, Math.min(99, c.affection + adjustedDelta));
+            }
+
+            const nextCall =
+              item.decidedCallName && item.decidedCallName.trim()
+                ? item.decidedCallName.trim()
+                : c.callUserAs;
+            let nextMemories = Array.isArray(c.memories) ? [...c.memories] : [];
+            if (item.newMemoryNote && item.newMemoryNote.trim()) {
+              const memo = item.newMemoryNote.trim();
+              if (!nextMemories.includes(memo)) {
+                nextMemories = [...nextMemories, memo].slice(-40);
+              }
+            }
+            return {
+              ...c,
+              affection: nextAff,
+              relationshipId: nextRelId,
+              customRelationship: nextCustomRel,
+              statusNote: item.statusNote || c.statusNote,
+              callUserAs: nextCall,
+              memories: nextMemories
+            };
+          })
+        );
+
+        if (didBreakup && targetChar) {
+          showToast(`💔 ${targetChar.displayName}から別れを告げられました（関係：元恋人）`);
+        } else if (didYandereAwaken && targetChar) {
+          showToast(`🖤 ${targetChar.displayName}の親密度が100（ヤンデレ領域）に到達しました…`);
+        }
+
+        // 世界線メモリの保存（同作品のみ共有できるようseries付き＋親密フラグ）
+        if (
+          sharedWorldEnabled &&
+          targetChar &&
+          ((item.sharedGossipNote && item.sharedGossipNote.trim()) || item.isIntimateTopic)
+        ) {
+          const gossipFact =
+            (item.sharedGossipNote && item.sharedGossipNote.trim()) ||
+            `${targetChar.realName}とかなり親密にやり取りしていた`;
+          setWorldMemories((prev) => [
+            ...prev.slice(-24),
+            {
+              id: `wm-${Date.now()}`,
+              sourceCharId: targetChar.id,
+              sourceCharName: targetChar.realName,
+              series: (targetChar.series || '').trim(),
+              group: (targetChar.group || '').trim(),
+              fact: gossipFact,
+              isIntimate: Boolean(item.isIntimateTopic || targetChar.relationshipId === 'lover'),
+              createdAt: Date.now()
+            }
+          ]);
+
+          if (
+            (item.isIntimateTopic || targetChar.relationshipId === 'lover') &&
+            triggerCheatingConfrontationRef.current
+          ) {
+            triggerCheatingConfrontationRef.current(targetChar, gossipFact);
+          }
+        }
+
+        const normalizedMsgs = (item.messages || [])
+          .map((m) =>
+            typeof m === 'string'
+              ? { text: m.trim(), replyToId: '' }
+              : { text: (m?.text || '').trim(), replyToId: (m?.replyToId || '').trim() }
+          )
+          .filter((m) => m.text);
+
+        if (item.reactionOnly || normalizedMsgs.length === 0) {
+          if (!silentCatchUp && targetChar && activeChatCharId !== item.charId && item.reactionEmoji) {
+            sendAppNotification({
+              title: targetChar.displayName,
+              body: `メッセージに ${item.reactionEmoji} でリアクションしました`,
+              avatar: targetChar.avatarImage,
+              emoji: targetChar.avatarEmoji,
+              gradient: targetChar.avatarGradient,
+              onClickAction: () => {
+                setActiveChatCharId(targetChar.id);
+                setActiveTab('dm');
+              }
+            });
+          }
+          return;
+        }
+
+        const buildReplyObj = (replyToId) => {
+          if (!replyToId) return null;
+          const found = currentChatList.find((m) => m.id === replyToId);
+          if (!found) return null;
+          return {
+            id: found.id,
+            sender: found.sender,
+            senderName: found.sender === 'user' ? userProfile.displayName : targetChar?.displayName || '',
+            text: found.text || (found.image ? '📷 写真' : '')
+          };
+        };
+
+        if (silentCatchUp) {
+          const catchUpMsgs = normalizedMsgs.map((m, i) => ({
+            id: `msg-${baseDeliverTime}-a-${i}-${Math.random().toString(36).slice(2, 5)}`,
+            sender: 'ai',
+            text: m.text,
+            replyTo: buildReplyObj(m.replyToId),
+            timestamp: formatClockTime(baseDeliverTime + i * 4000),
+            read: true,
+            reaction: null
+          }));
+
+          setChats((prev) => ({
+            ...prev,
+            [item.charId]: [...(prev[item.charId] || []), ...catchUpMsgs]
+          }));
+
+          if (activeChatCharId !== item.charId) {
+            setUnreadCounts((prev) => ({
+              ...prev,
+              [item.charId]: (prev[item.charId] || 0) + catchUpMsgs.length
+            }));
+          }
+          return;
+        }
+
+        for (let i = 0; i < normalizedMsgs.length; i++) {
+          const m = normalizedMsgs[i];
+          setTypingCharId(item.charId);
+          const typeWait = Math.min(1400, 420 + m.text.length * 28);
+          await new Promise((r) => setTimeout(r, typeWait));
+
+          const aiMsg = {
+            id: `msg-${Date.now()}-a-${i}-${Math.random().toString(36).slice(2, 5)}`,
+            sender: 'ai',
+            text: m.text,
+            replyTo: buildReplyObj(m.replyToId),
+            timestamp: formatClockTime(),
+            read: true,
+            reaction: null
+          };
+
+          setChats((prev) => {
+            const list = prev[item.charId] || [];
+            const last = list[list.length - 1];
+            if (last && last.sender === 'ai' && last.text === aiMsg.text && last.timestamp === aiMsg.timestamp) {
+              return prev;
+            }
+            return {
+              ...prev,
+              [item.charId]: [...list, aiMsg]
+            };
+          });
+        }
+
+        setTypingCharId((cur) => (cur === item.charId ? null : cur));
+
+        if (targetChar && activeChatCharId !== item.charId) {
+          setUnreadCounts((prev) => ({
+            ...prev,
+            [item.charId]: (prev[item.charId] || 0) + normalizedMsgs.length
+          }));
+          sendAppNotification({
+            title: targetChar.displayName,
+            body: normalizedMsgs[0].text,
+            avatar: targetChar.avatarImage,
+            emoji: targetChar.avatarEmoji,
+            gradient: targetChar.avatarGradient,
+            onClickAction: () => {
+              setActiveChatCharId(targetChar.id);
+              setActiveTab('dm');
+            }
+          });
+        }
+      } finally {
+        deliveringIdsRef.current.delete(item.id);
+      }
+    },
+    [activeChatCharId, sharedWorldEnabled, userProfile.displayName, sendAppNotification, showToast]
+  );
+
+  // 1秒ごとの配信タイマー
+  useEffect(() => {
+    const interval = setInterval(() => {
+      const now = Date.now();
+      setNowMs(now);
+
+      const overdueItems = [];
+      const liveDueItems = [];
+
+      pendingDeliveries.forEach((item) => {
+        if (deliveredIdsRef.current.has(item.id) || deliveringIdsRef.current.has(item.id)) return;
+
+        const targetIds = Array.isArray(item.userMsgIds)
+          ? item.userMsgIds
+          : item.userMsgId
+          ? [item.userMsgId]
+          : [];
+        if (targetIds.length > 0 && item.readAt && now >= item.readAt) {
+          setChats((prev) => {
+            const list = prev[item.charId] || [];
+            const hasUnread = list.some((m) => targetIds.includes(m.id) && !m.read);
+            if (!hasUnread) return prev;
+            return {
+              ...prev,
+              [item.charId]: list.map((m) =>
+                targetIds.includes(m.id) ? { ...m, read: true } : m
+              )
+            };
+          });
+        }
+
+        if (now >= item.deliverAt) {
+          if (now - item.deliverAt > 20000) {
+            overdueItems.push(item);
+          } else {
+            liveDueItems.push(item);
+          }
+        }
+      });
+
+      if (overdueItems.length > 0) {
+        overdueItems
+          .sort((a, b) => a.deliverAt - b.deliverAt)
+          .forEach((item) => deliverPendingItem(item, { silentCatchUp: true }));
+
+        const charNames = Array.from(
+          new Set(
+            overdueItems
+              .map((it) => latestCharsRef.current.find((c) => c.id === it.charId)?.displayName)
+              .filter(Boolean)
+          )
+        );
+        if (charNames.length > 0) {
+          showToast(`📩 閉じていた間に ${charNames.join('・')} から届いています`);
+        }
+      }
+
+      liveDueItems.forEach((item, idx) => {
+        if (idx === 0) {
+          deliverPendingItem(item, { silentCatchUp: false });
+        } else {
+          deliveringIdsRef.current.add(item.id);
+          setTimeout(() => {
+            deliveringIdsRef.current.delete(item.id);
+            deliverPendingItem(item, { silentCatchUp: false });
+          }, idx * 2400);
+        }
+      });
+    }, 1000);
+
+    return () => clearInterval(interval);
+  }, [pendingDeliveries, deliverPendingItem, showToast]);
+
+  const handleFastForwardChat = (charId) => {
+    const targets = pendingDeliveries.filter(
+      (d) =>
+        d.charId === charId &&
+        !deliveredIdsRef.current.has(d.id) &&
+        !deliveringIdsRef.current.has(d.id)
+    );
+    targets.forEach((t) => deliverPendingItem(t, { silentCatchUp: false }));
+  };
+
+  useEffect(() => {
+    if (activeChatCharId) {
+      setUnreadCounts((prev) => {
+        if (!prev[activeChatCharId]) return prev;
+        const next = { ...prev };
+        delete next[activeChatCharId];
+        return next;
+      });
+      setReplyingToMsg(null);
+      setPendingImage(null);
+      setReactionPickerMsgId(null);
+      setTimeout(() => {
+        chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+      }, 80);
+    }
+  }, [activeChatCharId]);
+
+  useEffect(() => {
+    if (activeChatCharId) {
+      chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [chats, typingCharId, activeChatCharId]);
+
+  // ==========================================
+  // 5. DM用システムプロンプト生成
+  // ==========================================
+  const buildDmSystemPrompt = (char) => {
+    const relObj = RELATIONSHIPS.find((r) => r.id === char.relationshipId);
+    const relLabel =
+      char.relationshipId === 'custom' && char.customRelationship
+        ? char.customRelationship
+        : relObj?.label || '初対面';
+    const diff = DIFFICULTIES.find((d) => d.id === char.difficultyId) || DIFFICULTIES[1];
+    const timeContext = getRealTimeContext();
+
+    // 呼び方ルール（初対面は会話の中で自然に決める）
+    let userCallInstruction = '';
+    if (char.callUserAs && char.callUserAs.trim()) {
+      userCallInstruction = `相手の呼び方：必ず「${char.callUserAs.trim()}」と呼んでください（会話の中で変える流れになれば変えてもOK）。`;
+    } else if (char.relationshipId === 'stranger') {
+      userCallInstruction =
+        '相手の呼び方：まだ初対面なので決まった呼び方はありません。最初は名前を呼ばずに自然に話し、会話の掛け合いの中で呼び方が決まったら decidedCallName に保存してください。';
+    } else if (userProfile.defaultCallMe && userProfile.defaultCallMe.trim()) {
+      userCallInstruction = `相手の呼び方：「${userProfile.defaultCallMe.trim()}」と呼んでください。`;
+    } else {
+      userCallInstruction = `相手の呼び方：関係性に合う自然な呼び方で呼んでください（ユーザーの表示名は「${userProfile.displayName}」）。`;
+    }
+
+    // 世界線共有（同じ作品の仲間のみ・同じ学校は早め／違う学校はゆっくり伝達）
+    let sharedWorldSection = '';
+    if (sharedWorldEnabled && (char.series || '').trim()) {
+      const now = Date.now();
+      const relevantMemories = worldMemories
+        .filter((m) => m.sourceCharId !== char.id)
+        .filter((m) => isSameSeries(m.series, char.series))
+        .filter(
+          (m) =>
+            now - (m.createdAt || 0) >=
+            getInfoPropagationDelayMs(m.group, char.group, replyPaceMode)
+        )
+        .slice(-5);
+      if (relevantMemories.length > 0) {
+        const memLines = relevantMemories
+          .map((m) => `- ${m.sourceCharName}とのやり取りから伝わった話：「${m.fact}」`)
+          .join('\n');
+        sharedWorldSection = `\n【世界線共有：同じ作品世界の仲間から時間差で小耳に挟んだこと】\n流れに合う時だけ自然に軽く触れてもOKです：\n${memLines}\n`;
+      }
+    }
+
+    // 長期記憶ノート
+    const charMemories = Array.isArray(char.memories) ? char.memories : [];
+    const longTermMemorySection =
+      charMemories.length > 0
+        ? `\n【長期記憶：あなたとこの相手のこれまでの記憶（絶対に忘れないこと）】\n${charMemories
+            .map((m) => `- ${m}`)
+            .join('\n')}\n`
+        : '';
+
+    // 親密度100（ヤンデレ領域）専用プロンプト
+    const isYandereMode = char.affection >= 100;
+    const yandereSection = isYandereMode
+      ? `\n【最重要：親密度100・ヤンデレ領域】\nあなたは今、相手を絶対に誰にも渡したくない・自分だけを見ていてほしいという極限の執着と独占欲（ヤンデレ領域）にいます。\n大げさなホラー台詞や芝居がかった長文にはせず、普段のあなたらしい口調とリアルな短文SNSのまま「今どこいるの」「誰と話してたの」「俺だけでいいよね」「ずっと画面見て待ってた」といった静かで重い独占欲・束縛・強い執着をにじませてください。\n`
+      : '';
+
+    // 浮気・二股発覚（世界線共有ON＆同作品内＆恋人関係＆情報伝達時間経過後のみ）
+    const cheatingInfo = detectCheatingContext(
+      char,
+      latestCharsRef.current,
+      worldMemories,
+      sharedWorldEnabled,
+      replyPaceMode
+    );
+    const cheatingSection = cheatingInfo
+      ? `\n【緊急：浮気・二股の発覚／疑惑】\n${cheatingInfo.summary}\nあなたは恋人の裏切りに気づいてしまいました。いつものキャラらしい口調を崩さず、ショック・怒り・失望・不信感をリアルにぶつけ、きちんと問い詰めたり咎めたりしてください（絵文字なし・短文）。\n- 相手がはぐらかす・開き直る・他を選ぶ・誠意が見えない場合は、本当に別れを告げて relationshipChange を "breakup" にしてください。\n- 修羅場の末に相手が本気で反省して他の人とは縁を切り「やっぱりあなただけ」と最終的にあなたを選び直し、あなたの心に『もう二度と他に行かせない』という極限の執着が芽生えた本当に特別な瞬間だけ、triggerYandere を true にしてください（滅多にtrueにしないこと）。\n`
+      : '';
+
+    return `あなたは今、InstagramのDMで実際にスマホを片手で打っている「${char.realName}」本人です。
+${char.series ? `（作品・世界観：${char.series}${char.group ? ` / ${char.group}` : ''}）` : ''}
+
+【現在のリアル時間】
+${timeContext}
+※この時間帯に合った自然な過ごし方や挨拶・反応にしてください。
+
+【あなたのアカウント情報】
+- 表示名: ${char.displayName} / ID: @${char.username}
+- プロフィール: ${char.bio}
+
+【別作品の完全隔離（厳守）】
+あなたの作品世界（${char.series || 'オリジナル'}${char.group ? ` / ${char.group}` : ''}）以外の別作品のキャラクターとは一切面識も接点もありません。別作品のキャラを知り合い・友達・同じ学校の仲間として扱わないでください。
+
+【性格・SNSでのリアルな文体】
+${char.personality}
+
+【ユーザーとの関係・現状】
+- 関係性: ${relLabel}
+- 状況: ${char.situation || 'インスタで相互フォローしている'}
+- 現在の親密度: ${char.affection} / 100${isYandereMode ? '（ヤンデレ領域）' : '（通常上限99）'}
+- あなたの今の印象メモ: ${char.statusNote || '特になし'}
+- ${userCallInstruction}
+- ユーザーの自己紹介: ${userProfile.bio}
+${longTermMemorySection}${sharedWorldSection}${yandereSection}${cheatingSection}
+【関係進展の難易度：${diff.label}】
+${diff.rule}
+
+【絶対厳守：超リアルな今どきのSNS短文・絵文字カット・リプライ・記憶ルール】
+1. 【短文徹底】：1つのメッセージは原則【5〜28文字以内】の短いスマホ文にしてください！長文や1吹き出しに3文以上詰め込むのはNG。1〜3通に分けて自然に返してください。
+2. 【絵文字の徹底制限】：
+   - 原則として、文末や語尾に絵文字（😊✨🔥❤️😂👍🍰など）を【絶対に付けないでください】！
+   - 文字だけ（「笑」「ｗ」「！」程度）が基本です。お茶目なキャラがふざける時でもごく稀（10通に1回以下）だけ。
+3. 【口頭と文面の厳格な区別】：
+   - 口頭やアニメでは言うけれど、実際のDM文章では打たない表現（「ふふ」「うふふ」「あーん？」「プリッ」「ピヨ」「エクスタシー」「たるんどる」等の決め台詞・笑い声の文字起こし）は【原則使わない】でください。
+   - ト書きや動作描写も絶対禁止。句点「。」もなるべく省いて自然に。
+4. 【連投への自然な対応＆DMリプライ（使いすぎ禁止）】：
+   - ユーザーから複数メッセージが連投された場合、全部に律儀に返答しなくて構いません。気になったもの・必要と思ったものだけに自然に返してください（場合によっては全部でもOK）。
+   - 【重要：replyToId は滅多に使わないこと！】普段のやり取りでは replyToId は【必ず空文字 ""】にしてください。
+   - すぐ上の直前メッセージに対してリプライ引用するのは不自然なので禁止です。連投の途中を拾う時や、過去の話題を遡って引用しないと伝わらない時だけ使ってください。
+5. 【絵文字リアクションの厳選＆会話終了サイン】：
+   - 普段の返信では reactionToLastUserMessage は必ず空文字 "" にしてください。
+   - 「おやすみ」「了解」「りょ」「ありがとう」「またね」など会話の区切りでは、返信を打たず既読＋絵文字リアクションだけで終わるのが自然なら endConversationWithReactionOnly を true、messages を []、reactionToLastUserMessage に絵文字1つを設定してください。
+6. 【誤字への自然な反応】：
+   - ユーザーの直前の文に明らかな誤字・打ち間違いがあった場合、時々（3〜4割くらい）軽く自然にツッコんでください。
+7. 【長期記憶の自動保存（newMemoryNote）】：
+   - 会話の中で「これからも覚えておくべき約束・好み・出来事・重要な話題」が出たら25文字以内で newMemoryNote に記入してください（挨拶だけや重複なら ""）。
+8. 【世界線メモ（sharedGossipNote）＆呼び方（decidedCallName）】：
+   - 同じ作品の仲間にふと話してもおかしくない話題があれば sharedGossipNote に20文字以内で記入（なければ ""）。
+   - 会話の中で呼び方が新たに決まった・変わった時だけ decidedCallName に記入（なければ ""）。
+9. 【浮気・親密判定＆特殊分岐】：
+   - 今回の会話が「好き・愛してる・デート・甘いやり取りなど、もし他に恋人がいたら浮気と疑われる親密な内容」なら isIntimateTopic を true、普通の雑談なら false にしてください。
+   - relationshipChange は原則必ず ""。浮気や裏切り等で本当に別れる決断をした時だけ "breakup" にしてください。
+   - triggerYandere は原則必ず false。浮気修羅場の末に相手が最終的にあなたを選び直したなど、極限の執着が芽生えてヤンデレ領域（100）に堕ちる滅多にない瞬間だけ true にしてください。`;
+  };
+
+  // ==========================================
+  // 5.4 浮気・二股発覚時に恋人キャラから問い詰めDMが届く仕組み
+  // ==========================================
+  const triggerCheatingConfrontation = useCallback(
+    async (rivalChar, gossipFact) => {
+      if (!sharedWorldEnabled || !rivalChar || !(rivalChar.series || '').trim()) return;
+      const now = Date.now();
+
+      const jealousLovers = latestCharsRef.current.filter(
+        (c) =>
+          c.id !== rivalChar.id &&
+          c.relationshipId === 'lover' &&
+          isSameSeries(c.series, rivalChar.series)
+      );
+      if (jealousLovers.length === 0) return;
+
+      const eligible = jealousLovers.filter(
+        (c) => now - (lastConfrontRef.current[c.id] || 0) > 10 * 60 * 1000
+      );
+      if (eligible.length === 0) return;
+
+      const loverChar = eligible[Math.floor(Math.random() * eligible.length)];
+      lastConfrontRef.current[loverChar.id] = now;
+
+      const isTwoTiming = rivalChar.relationshipId === 'lover';
+      const detailText = isTwoTiming
+        ? `恋人が同じ作品の「${rivalChar.realName}」とも付き合っている（二股している）と知ってしまった。`
+        : `恋人が同じ作品の「${rivalChar.realName}」と親密にしている噂（「${gossipFact}」）を聞いてしまった。`;
+
+      try {
+        const schema = {
+          type: 'OBJECT',
+          properties: {
+            messages: { type: 'ARRAY', items: { type: 'STRING' } }
+          },
+          required: ['messages']
+        };
+
+        const res = await callGeminiJSON({
+          systemInstruction: buildDmSystemPrompt(loverChar),
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                {
+                  text: `【システム指示：浮気・二股の疑惑を知って、あなたの方から恋人に問い詰めDMを送る場面です】\n状況：${detailText}\nあなたらしい口調とリアルな短文（絵文字なし・1〜2通）で、静かに問い詰めたり責めたりするメッセージを送ってください。`
+                }
+              ]
+            }
+          ],
+          schema
+        });
+
+        const msgs = (res.messages || [])
+          .filter((t) => t && t.trim())
+          .slice(0, 2)
+          .map((t) => ({ text: t.trim(), replyToId: '' }));
+
+        if (msgs.length > 0) {
+          const basePropMs = getInfoPropagationDelayMs(
+            rivalChar.group,
+            loverChar.group,
+            replyPaceMode
+          );
+          const jitterFactor = 0.85 + Math.random() * 0.45;
+          const delayMs =
+            loverChar.affection >= 100
+              ? Math.max(4000, Math.round(basePropMs * 0.35))
+              : Math.round(basePropMs * jitterFactor);
+
+          setPendingDeliveries((prev) => [
+            ...prev,
+            {
+              id: `deliv-confront-${Date.now()}-${loverChar.id}`,
+              charId: loverChar.id,
+              userMsgId: null,
+              readAt: Date.now() + delayMs,
+              deliverAt: Date.now() + delayMs,
+              reactionOnly: false,
+              reactionEmoji: '',
+              messages: msgs,
+              affectionDelta: -3,
+              statusNote: `${rivalChar.realName}の件で強い不信感・嫉妬を抱いている`
+            }
+          ]);
+        }
+      } catch {
+        // 通信エラー時は静かにスキップ
+      }
+    },
+    [sharedWorldEnabled, replyPaceMode, worldMemories, userProfile]
+  );
+
+  useEffect(() => {
+    triggerCheatingConfrontationRef.current = triggerCheatingConfrontation;
+  }, [triggerCheatingConfrontation]);
+
+  // ==========================================
+  // 5.5 相手から急にDMが来る機能
+  // ==========================================
+  const triggerSpontaneousDm = useCallback(
+    async (manual = false) => {
+      if (characters.length === 0 || triggeringSpontaneous) return;
+      const idleChars = characters.filter(
+        (c) => !pendingDeliveries.some((d) => d.charId === c.id)
+      );
+      if (idleChars.length === 0) {
+        if (manual) showToast('今ちょうど返信待ちのキャラがいます');
+        return;
+      }
+
+      setTriggeringSpontaneous(true);
+      const char = idleChars[Math.floor(Math.random() * idleChars.length)];
+      const history = chats[char.id] || [];
+      const recentSnippet = history
+        .slice(-6)
+        .map((m) => `${m.sender === 'user' ? '相手' : '自分'}: ${m.text || '(写真)'}`)
+        .join('\n');
+
+      try {
+        const schema = {
+          type: 'OBJECT',
+          properties: {
+            messages: { type: 'ARRAY', items: { type: 'STRING' } }
+          },
+          required: ['messages']
+        };
+
+        const res = await callGeminiJSON({
+          systemInstruction: buildDmSystemPrompt(char),
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                {
+                  text: `【システム指示：あなたの方から急にDMを送る場面です】\n今の時間帯（${getRealTimeContext()}）や、最近の会話・長期記憶・ふと思い出したことなどをきっかけに、気軽に1〜2通の短いDMを送ってください（絵文字は原則なし）。\n直近のトーク：\n${recentSnippet || '（まだあまり話していない）'}`
+                }
+              ]
+            }
+          ],
+          schema
+        });
+
+        const msgs = (res.messages || [])
+          .filter((t) => t && t.trim())
+          .slice(0, 2)
+          .map((t) => ({ text: t.trim(), replyToId: '' }));
+
+        if (msgs.length > 0) {
+          setPendingDeliveries((prev) => [
+            ...prev,
+            {
+              id: `deliv-spon-${Date.now()}`,
+              charId: char.id,
+              userMsgId: null,
+              readAt: Date.now(),
+              deliverAt: Date.now() + 800,
+              reactionOnly: false,
+              reactionEmoji: '',
+              messages: msgs,
+              affectionDelta: 0,
+              statusNote: char.statusNote
+            }
+          ]);
+        }
+      } catch {
+        if (manual) showToast('メッセージ受信に失敗しました');
+      } finally {
+        setTriggeringSpontaneous(false);
+      }
+    },
+    [characters, pendingDeliveries, chats, triggeringSpontaneous, showToast]
+  );
+
+  useEffect(() => {
+    if (!dataLoaded || characters.length === 0) return;
+    const waitMs = (150 + Math.random() * 110) * 1000;
+    const timer = setTimeout(() => {
+      if (Math.random() < 0.6) {
+        triggerSpontaneousDm(false);
+      }
+    }, waitMs);
+    return () => clearTimeout(timer);
+  }, [dataLoaded, characters.length, triggerSpontaneousDm]);
+
+  // ==========================================
+  // 6. DM送信・連投まとめ読み・送信取り消し
+  // ==========================================
+  const requestAiReplyForChat = useCallback(
+    async (targetCharId, storyContext = null) => {
+      const targetChar = latestCharsRef.current.find((c) => c.id === targetCharId);
+      if (!targetChar) return;
+      const fullHistory = latestChatsRef.current[targetCharId] || [];
+
+      const tailUserMsgs = [];
+      for (let i = fullHistory.length - 1; i >= 0; i--) {
+        if (fullHistory[i].sender === 'user') {
+          tailUserMsgs.unshift(fullHistory[i]);
+        } else {
+          break;
+        }
+      }
+      if (tailUserMsgs.length === 0) return;
+
+      const tailUserMsgIds = tailUserMsgs.map((m) => m.id);
+      const lastUserMsgId = tailUserMsgIds[tailUserMsgIds.length - 1];
+
+      setPendingDeliveries((prev) => prev.filter((d) => d.charId !== targetCharId));
+
+      try {
+        const recentHistory = fullHistory.slice(-28);
+        const contents = [];
+
+        recentHistory.forEach((m) => {
+          const role = m.sender === 'user' ? 'user' : 'model';
+          const parts = [];
+          const replyPrefix = m.replyTo
+            ? `【「${m.replyTo.text}」へのリプライ】`
+            : '';
+          const idTag = m.sender === 'user' ? `[msgId:${m.id}] ` : '';
+          let textBody = `${idTag}${replyPrefix}${m.text || ''}`.trim();
+          if (m.storyCaption) {
+            textBody = `（ストーリー「${m.storyCaption}」への返信）${textBody}`;
+          }
+          if (textBody) parts.push({ text: textBody });
+          if (m.image && m.image.startsWith('data:image/')) {
+            const [meta, b64] = m.image.split(',');
+            const mimeMatch = meta.match(/data:(image\/[^;]+);/);
+            if (b64 && mimeMatch) {
+              parts.push({ inlineData: { mimeType: mimeMatch[1], data: b64 } });
+            }
+          }
+          if (parts.length === 0) return;
+
+          const lastTurn = contents[contents.length - 1];
+          if (lastTurn && lastTurn.role === role) {
+            lastTurn.parts.push(...parts);
+          } else {
+            contents.push({ role, parts });
+          }
+        });
+
+        if (storyContext && contents.length > 0) {
+          contents[contents.length - 1].parts.push({
+            text: `（※これはあなたのストーリー「${storyContext}」への返信です）`
+          });
+        }
+
+        const schema = {
+          type: 'OBJECT',
+          properties: {
+            endConversationWithReactionOnly: { type: 'BOOLEAN' },
+            messages: {
+              type: 'ARRAY',
+              items: {
+                type: 'OBJECT',
+                properties: {
+                  text: { type: 'STRING' },
+                  replyToId: { type: 'STRING' }
+                },
+                required: ['text', 'replyToId']
+              }
+            },
+            reactionToLastUserMessage: { type: 'STRING' },
+            reactionTargetMsgId: { type: 'STRING' },
+            urgencyHint: { type: 'STRING' },
+            affectionChange: { type: 'INTEGER' },
+            relationshipStatusNote: { type: 'STRING' },
+            decidedCallName: { type: 'STRING' },
+            newMemoryNote: { type: 'STRING' },
+            sharedGossipNote: { type: 'STRING' },
+            isIntimateTopic: { type: 'BOOLEAN' },
+            relationshipChange: { type: 'STRING' },
+            triggerYandere: { type: 'BOOLEAN' }
+          },
+          required: [
+            'endConversationWithReactionOnly',
+            'messages',
+            'reactionToLastUserMessage',
+            'reactionTargetMsgId',
+            'urgencyHint',
+            'affectionChange',
+            'relationshipStatusNote',
+            'decidedCallName',
+            'newMemoryNote',
+            'sharedGossipNote',
+            'isIntimateTopic',
+            'relationshipChange',
+            'triggerYandere'
+          ]
+        };
+
+        const res = await callGeminiJSON({
+          systemInstruction: buildDmSystemPrompt(targetChar),
+          contents,
+          schema
+        });
+
+        const now = Date.now();
+        const isYandereChar = targetChar.affection >= 100 || Boolean(res.triggerYandere);
+        const totalDelayMs = computeRealisticDelayMs(
+          replyPaceMode,
+          res.urgencyHint === 'fast' ? 'fast' : 'normal',
+          isYandereChar
+        );
+        const readOffsetMs = isYandereChar
+          ? Math.min(800, totalDelayMs * 0.4)
+          : Math.max(1200, Math.min(totalDelayMs * 0.72, totalDelayMs - 1400));
+
+        const reactionOnly = Boolean(res.endConversationWithReactionOnly);
+        const rawMsgs = Array.isArray(res.messages) ? res.messages : [];
+        const replyMessages = reactionOnly
+          ? []
+          : rawMsgs
+              .map((m) => {
+                const txt = (m?.text || '').trim();
+                let rid = (m?.replyToId || '').trim();
+                if (rid && rid === lastUserMsgId) {
+                  rid = '';
+                }
+                return { text: txt, replyToId: rid };
+              })
+              .filter((m) => m.text)
+              .slice(0, 3);
+
+        const reactionEmoji = (res.reactionToLastUserMessage || '').trim();
+
+        const deliveryItem = {
+          id: `deliv-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          charId: targetCharId,
+          userMsgId: lastUserMsgId,
+          userMsgIds: tailUserMsgIds,
+          reactionTargetMsgId: (res.reactionTargetMsgId || '').trim(),
+          readAt: now + readOffsetMs,
+          deliverAt: now + totalDelayMs,
+          reactionOnly,
+          reactionEmoji,
+          messages: replyMessages,
+          affectionDelta: Math.max(-5, Math.min(5, Number(res.affectionChange) || 0)),
+          statusNote: res.relationshipStatusNote || targetChar.statusNote,
+          decidedCallName: (res.decidedCallName || '').trim(),
+          newMemoryNote: (res.newMemoryNote || '').trim(),
+          sharedGossipNote: (res.sharedGossipNote || '').trim(),
+          isIntimateTopic: Boolean(res.isIntimateTopic),
+          relationshipChange: (res.relationshipChange || '').trim(),
+          triggerYandere: Boolean(res.triggerYandere)
+        };
+
+        setPendingDeliveries((prev) => [
+          ...prev.filter((d) => d.charId !== targetCharId),
+          deliveryItem
+        ]);
+      } catch {
+        showToast('送信は完了しましたが、通信が少し不安定です');
+      }
+    },
+    [replyPaceMode, showToast, userProfile, sharedWorldEnabled, worldMemories]
+  );
+
+  const handleSendDM = (overrideText = null, overrideCharId = null, storyContext = null) => {
+    const targetCharId = overrideCharId || activeChatCharId;
+    const targetChar = characters.find((c) => c.id === targetCharId);
+    if (!targetChar) return;
+
+    const textToSend = (overrideText !== null ? overrideText : messageInput).trim();
+    const imageToSend = overrideText !== null ? null : pendingImage;
+    const replyRef = overrideText !== null ? null : replyingToMsg;
+    if (!textToSend && !imageToSend) return;
+
+    const userMsg = {
+      id: `msg-${Date.now()}-u-${Math.random().toString(36).slice(2, 5)}`,
+      sender: 'user',
+      text: textToSend,
+      image: imageToSend,
+      storyCaption: storyContext || null,
+      replyTo: replyRef
+        ? {
+            id: replyRef.id,
+            sender: replyRef.sender,
+            senderName: replyRef.sender === 'user' ? userProfile.displayName : targetChar.displayName,
+            text: replyRef.text || (replyRef.image ? '📷 写真' : '')
+          }
+        : null,
+      timestamp: formatClockTime(),
+      read: false,
+      reaction: null
+    };
+
+    const nextList = [...(latestChatsRef.current[targetCharId] || []), userMsg];
+    latestChatsRef.current = { ...latestChatsRef.current, [targetCharId]: nextList };
+    setChats((prev) => ({ ...prev, [targetCharId]: nextList }));
+
+    if (overrideText === null) {
+      setMessageInput('');
+      setPendingImage(null);
+      setReplyingToMsg(null);
+    }
+
+    if (debounceTimersRef.current[targetCharId]) {
+      clearTimeout(debounceTimersRef.current[targetCharId]);
+    }
+    debounceTimersRef.current[targetCharId] = setTimeout(() => {
+      delete debounceTimersRef.current[targetCharId];
+      requestAiReplyForChat(targetCharId, storyContext);
+    }, 2300);
+  };
+
+  const handleUnsendMessage = (charId, msgId) => {
+    setChats((prev) => {
+      const list = prev[charId] || [];
+      const target = list.find((m) => m.id === msgId);
+      if (!target || target.sender !== 'user') return prev;
+      const nextList = list.filter((m) => m.id !== msgId);
+      latestChatsRef.current = { ...latestChatsRef.current, [charId]: nextList };
+      return { ...prev, [charId]: nextList };
+    });
+
+    if (replyingToMsg?.id === msgId) setReplyingToMsg(null);
+    setReactionPickerMsgId(null);
+
+    const affectedPending = pendingDeliveries.find((d) => {
+      if (d.charId !== charId) return false;
+      const ids = Array.isArray(d.userMsgIds) ? d.userMsgIds : d.userMsgId ? [d.userMsgId] : [];
+      return ids.includes(msgId);
+    });
+    if (affectedPending) {
+      setPendingDeliveries((prev) => prev.filter((d) => d.id !== affectedPending.id));
+    }
+
+    if (debounceTimersRef.current[charId]) {
+      clearTimeout(debounceTimersRef.current[charId]);
+      delete debounceTimersRef.current[charId];
+      setTimeout(() => {
+        const currentList = latestChatsRef.current[charId] || [];
+        if (currentList.length > 0 && currentList[currentList.length - 1].sender === 'user') {
+          debounceTimersRef.current[charId] = setTimeout(() => {
+            delete debounceTimersRef.current[charId];
+            requestAiReplyForChat(charId);
+          }, 1500);
+        }
+      }, 50);
+    }
+
+    showToast('メッセージの送信を取り消しました');
+  };
+
+  const handleToggleUserReaction = (charId, msgId, emoji) => {
+    setChats((prev) => ({
+      ...prev,
+      [charId]: (prev[charId] || []).map((m) =>
+        m.id === msgId ? { ...m, reaction: m.reaction === emoji ? null : emoji } : m
+      )
+    }));
+    setReactionPickerMsgId(null);
+  };
+
+  // ==========================================
+  // 7. フィード投稿（みんな向け）・いいね・コメント・ユーザー投稿
+  // ==========================================
+  const handleGenerateAiFeedPost = async () => {
+    if (characters.length === 0 || generatingFeedPost) return;
+    setGeneratingFeedPost(true);
+    const char = characters[Math.floor(Math.random() * characters.length)];
+
+    try {
+      const schema = {
+        type: 'OBJECT',
+        properties: {
+          caption: { type: 'STRING' },
+          location: { type: 'STRING' },
+          imagePrompt: { type: 'STRING' },
+          storyCaption: { type: 'STRING' },
+          storyImagePrompt: { type: 'STRING' }
+        },
+        required: ['caption', 'location', 'imagePrompt', 'storyCaption', 'storyImagePrompt']
+      };
+
+      const res = await callGeminiJSON({
+        systemInstruction: `あなたは「${char.realName}」（アカウント @${char.username}）です。
+Instagramの公開フィード投稿とストーリーを作成してください。
+【超重要ルール】
+- これはフォロワー全員が見る公開投稿です！特定の1人に話しかけたり、DMの続きのような文章は絶対NG。
+- 今どきの学生がスマホで撮ってそのまま上げる自然な独り言・日常報告にしてください（絵文字は原則なし）。
+- 現在のリアル時間（${getRealTimeContext()}）に合った自然なシチュエーションにしてください。
+- imagePrompt / storyImagePrompt は英語で、スマホで撮ったリアルな風景・食べ物・小物写真のプロンプトにしてください（人物の顔アップは避け、日常スナップ風）。`,
+        contents: [
+          {
+            role: 'user',
+            parts: [{ text: `性格・プロフィール：${char.bio}\n${char.personality}\n今の時間帯に自然な公開投稿とストーリーを1つずつ作って。` }]
+          }
+        ],
+        schema
+      });
+
+      const postId = `post-ai-${Date.now()}`;
+      const storyId = `story-ai-${Date.now()}`;
+      const newPost = {
+        id: postId,
+        authorId: char.id,
+        isUserPost: false,
+        location: res.location || '',
+        image: null,
+        imagePrompt: res.imagePrompt || '',
+        caption: res.caption || '今日のひとコマ',
+        likes: 35 + Math.floor(Math.random() * 140),
+        likedByMe: false,
+        saved: false,
+        timestamp: 'たった今',
+        comments: []
+      };
+
+      setPosts((prev) => [newPost, ...prev]);
+      setCharacters((prev) =>
+        prev.map((c) =>
+          c.id === char.id
+            ? {
+                ...c,
+                story: {
+                  id: storyId,
+                  image: null,
+                  imagePrompt: res.storyImagePrompt || res.imagePrompt || '',
+                  caption: res.storyCaption || res.caption || '',
+                  timestamp: 'たった今',
+                  viewed: false
+                }
+              }
+            : c
+        )
+      );
+      showToast(`${char.displayName}が新しい投稿とストーリーをアップしました！`);
+    } catch {
+      showToast('新着投稿の取得に失敗しました');
+    } finally {
+      setGeneratingFeedPost(false);
+    }
+  };
+
+  const handleToggleLikePost = (postId) => {
+    setPosts((prev) =>
+      prev.map((p) =>
+        p.id === postId
+          ? { ...p, likedByMe: !p.likedByMe, likes: p.likedByMe ? p.likes - 1 : p.likes + 1 }
+          : p
+      )
+    );
+  };
+
+  const handleToggleSavePost = (postId) => {
+    setPosts((prev) => prev.map((p) => (p.id === postId ? { ...p, saved: !p.saved } : p)));
+  };
+
+  const handlePostComment = async (post) => {
+    const text = (commentDrafts[post.id] || '').trim();
+    if (!text) return;
+
+    const myComment = {
+      id: `cmt-${Date.now()}`,
+      authorName: userProfile.username,
+      text,
+      timestamp: formatClockTime()
+    };
+
+    setPosts((prev) =>
+      prev.map((p) => (p.id === post.id ? { ...p, comments: [...(p.comments || []), myComment] } : p))
+    );
+    setCommentDrafts((prev) => ({ ...prev, [post.id]: '' }));
+
+    if (!post.isUserPost) {
+      const char = characters.find((c) => c.id === post.authorId);
+      if (!char) return;
+      const delayMs = replyPaceMode === 'quick' ? 2500 : 8000 + Math.random() * 15000;
+      setTimeout(async () => {
+        try {
+          const schema = {
+            type: 'OBJECT',
+            properties: { replyText: { type: 'STRING' } },
+            required: ['replyText']
+          };
+          const res = await callGeminiJSON({
+            systemInstruction: `あなたは「${char.realName}」です。自分のInstagram投稿（キャプション：「${post.caption}」）についたコメントに、本人らしく短い一言で返信してください（5〜24文字、絵文字は原則なし、口頭の決め台詞や笑い声の文字起こしは使わない）。性格：${char.personality}`,
+            contents: [{ role: 'user', parts: [{ text: `@${userProfile.username} からのコメント：${text}` }] }],
+            schema
+          });
+          if (res.replyText && res.replyText.trim()) {
+            setPosts((prev) =>
+              prev.map((p) =>
+                p.id === post.id
+                  ? {
+                      ...p,
+                      comments: [
+                        ...(p.comments || []),
+                        {
+                          id: `cmt-ai-${Date.now()}`,
+                          authorName: char.username,
+                          text: res.replyText.trim(),
+                          timestamp: formatClockTime()
+                        }
+                      ]
+                    }
+                  : p
+              )
+            );
+            setNotifications((prev) => [
+              {
+                id: `notif-cmt-${Date.now()}`,
+                type: 'comment',
+                text: `${char.displayName} があなたのコメントに返信しました：「${res.replyText.trim()}」`,
+                timestamp: formatClockTime(),
+                read: false,
+                handled: true
+              },
+              ...prev
+            ]);
+          }
+        } catch {
+          // ignore
+        }
+      }, delayMs);
+    }
+  };
+
+  const handlePublishUserPost = async (e) => {
+    e.preventDefault();
+    if (!newPostImage && !newPostCaption.trim()) {
+      showToast('写真かキャプションを入力してください');
+      return;
+    }
+    const postId = `post-user-${Date.now()}`;
+    const caption = newPostCaption.trim();
+    const img = newPostImage;
+    const newPost = {
+      id: postId,
+      authorId: 'user',
+      isUserPost: true,
+      location: newPostLocation.trim(),
+      image: img,
+      caption,
+      likes: 0,
+      likedByMe: false,
+      saved: false,
+      timestamp: 'たった今',
+      comments: []
+    };
+
+    setPosts((prev) => [newPost, ...prev]);
+    setShowNewPostModal(false);
+    setNewPostImage(null);
+    setNewPostCaption('');
+    setNewPostLocation('');
+    showToast('投稿をシェアしました！');
+
+    const commenters = [...characters].sort(() => Math.random() - 0.5).slice(0, 2);
+    commenters.forEach((char, idx) => {
+      const wait = (replyPaceMode === 'quick' ? 3000 : 12000 + Math.random() * 25000) + idx * 7000;
+      setTimeout(async () => {
+        setPosts((prev) =>
+          prev.map((p) => (p.id === postId ? { ...p, likes: p.likes + 1 } : p))
+        );
+        try {
+          const parts = [{ text: `相手のInstagram投稿への短いコメントを書いて（キャプション：「${caption || '(写真のみ)'}」）。` }];
+          if (img && img.startsWith('data:image/')) {
+            const [meta, b64] = img.split(',');
+            const m = meta.match(/data:(image\/[^;]+);/);
+            if (b64 && m) parts.push({ inlineData: { mimeType: m[1], data: b64 } });
+          }
+          const schema = {
+            type: 'OBJECT',
+            properties: { comment: { type: 'STRING' } },
+            required: ['comment']
+          };
+          const res = await callGeminiJSON({
+            systemInstruction: `あなたは「${char.realName}」です。フォローしている相手のInstagram投稿に本人らしい短い一言コメント（5〜22文字、絵文字原則なし）をしてください。性格：${char.personality}`,
+            contents: [{ role: 'user', parts }],
+            schema
+          });
+          if (res.comment && res.comment.trim()) {
+            setPosts((prev) =>
+              prev.map((p) =>
+                p.id === postId
+                  ? {
+                      ...p,
+                      comments: [
+                        ...(p.comments || []),
+                        {
+                          id: `cmt-ai-${Date.now()}-${char.id}`,
+                          authorName: char.username,
+                          text: res.comment.trim(),
+                          timestamp: formatClockTime()
+                        }
+                      ]
+                    }
+                  : p
+              )
+            );
+            setNotifications((prev) => [
+              {
+                id: `notif-ucmt-${Date.now()}-${char.id}`,
+                type: 'comment',
+                text: `${char.displayName} があなたの投稿にいいね＆コメントしました：「${res.comment.trim()}」`,
+                timestamp: formatClockTime(),
+                read: false,
+                handled: true
+              },
+              ...prev
+            ]);
+          }
+        } catch {
+          // ignore
+        }
+      }, wait);
+    });
+  };
+
+  // ==========================================
+  // 8. 新キャラ追加（AI自動生成アシスト）
+  // ==========================================
+  const handleAutoGenerateChar = async () => {
+    if (!newCharForm.realName.trim()) {
+      showToast('先にキャラクター名を入力してください');
+      return;
+    }
+    setGeneratingCharAI(true);
+    try {
+      const schema = {
+        type: 'OBJECT',
+        properties: {
+          group: { type: 'STRING' },
+          displayName: { type: 'STRING' },
+          username: { type: 'STRING' },
+          bio: { type: 'STRING' },
+          personality: { type: 'STRING' },
+          replyStyle: { type: 'STRING' },
+          avatarEmoji: { type: 'STRING' },
+          avatarPrompt: { type: 'STRING' },
+          firstDm: { type: 'STRING' },
+          postCaption: { type: 'STRING' },
+          postLocation: { type: 'STRING' },
+          postImagePrompt: { type: 'STRING' }
+        },
+        required: [
+          'group',
+          'displayName',
+          'username',
+          'bio',
+          'personality',
+          'replyStyle',
+          'avatarEmoji',
+          'avatarPrompt',
+          'firstDm',
+          'postCaption',
+          'postLocation',
+          'postImagePrompt'
+        ]
+      };
+
+      const relObj = RELATIONSHIPS.find((r) => r.id === newCharForm.relationshipId);
+      const relText =
+        newCharForm.relationshipId === 'custom'
+          ? newCharForm.customRelationship || '自由設定'
+          : relObj?.label || '初対面';
+
+      const res = await callGeminiJSON({
+        systemInstruction: `指定されたキャラクター本人がInstagramアカウントを開設したらどうなるかを最高クオリティで設計してください。
+- group にはそのキャラの学校・所属チーム・グループ名を入れてください。
+- displayName はフルネームではなく本人がSNSで使いそうな名前（下の名前・あだ名・ローマ字など）。
+- username は本人が考えそうな英数字・アンダースコア・ドットのID（@なし）。
+- personality には一人称・口調・【口頭では言うがSNS文面では打たない表現の区別】・短文で絵文字を原則使わない指針を含めてください。
+- avatarPrompt / postImagePrompt は英語で、本人がスマホで撮って設定しそうなリアルな写真プロンプト（小物・食べ物・風景など）。
+- firstDm は設定された関係性に合う自然な最初の短文DM（絵文字なし）。
+- postCaption はフォロワーみんなに向けた自然な日常投稿文（絵文字原則なし）。`,
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              {
+                text: `キャラ名：${newCharForm.realName}\n作品名：${newCharForm.series || '指定なし'}\n学校・所属：${newCharForm.group || '指定なし'}\nユーザーとの関係：${relText}\nシチュエーション：${newCharForm.situation}`
+              }
+            ]
+          }
+        ],
+        schema
+      });
+
+      setNewCharForm((prev) => ({
+        ...prev,
+        group: res.group || prev.group,
+        displayName: res.displayName || prev.realName,
+        username: (res.username || `user_${Date.now().toString().slice(-4)}`)
+          .replace(/[^a-zA-Z0-9._]/g, '')
+          .toLowerCase(),
+        bio: res.bio || '',
+        personality: res.personality || '',
+        replyStyle: res.replyStyle || '',
+        avatarEmoji: res.avatarEmoji || '✨',
+        avatarPrompt: res.avatarPrompt || '',
+        firstDm: res.firstDm || 'フォローありがとう',
+        postCaption: res.postCaption || '',
+        postLocation: res.postLocation || '',
+        postImagePrompt: res.postImagePrompt || ''
+      }));
+      showToast('AIがアカウント情報を自動生成しました！');
+    } catch {
+      showToast('自動生成に失敗しました。もう一度お試しください');
+    } finally {
+      setGeneratingCharAI(false);
+    }
+  };
+
+  const handleCreateCharacter = (e) => {
+    e.preventDefault();
+    if (!newCharForm.realName.trim()) {
+      showToast('キャラクター名を入力してください');
+      return;
+    }
+    const newId = `char-${Date.now()}`;
+    const relId = newCharForm.relationshipId;
+    const baseAff =
+      relId === 'lover'
+        ? 85
+        : relId === 'bestfriend' || relId === 'childhood'
+        ? 70
+        : relId === 'crush'
+        ? 55
+        : relId === 'friend' || relId === 'clubmate'
+        ? 45
+        : 25;
+
+    const newChar = {
+      id: newId,
+      realName: newCharForm.realName.trim(),
+      series: newCharForm.series.trim(),
+      group: newCharForm.group.trim(),
+      displayName: newCharForm.displayName.trim() || newCharForm.realName.trim(),
+      username: (
+        newCharForm.username.trim() || `user_${Date.now().toString().slice(-5)}`
+      )
+        .replace(/[^a-zA-Z0-9._]/g, '')
+        .toLowerCase(),
+      bio: newCharForm.bio.trim() || `${newCharForm.series || ''} よろしくお願いします`,
+      avatarImage: newCharForm.avatarImage,
+      avatarPrompt: newCharForm.avatarPrompt.trim(),
+      avatarGradient: AVATAR_GRADIENTS[Math.floor(Math.random() * AVATAR_GRADIENTS.length)],
+      avatarEmoji: newCharForm.avatarEmoji || '✨',
+      callUserAs: '',
+      personality:
+        newCharForm.personality.trim() ||
+        `${newCharForm.realName}本人として自然な短文SNSチャットで会話する。絵文字は基本使わない。`,
+      replyStyle: newCharForm.replyStyle.trim() || 'マイペース',
+      relationshipId: relId,
+      customRelationship: newCharForm.customRelationship.trim(),
+      difficultyId: newCharForm.difficultyId,
+      situation: newCharForm.situation.trim() || 'インスタで繋がったばかり。',
+      affection: baseAff,
+      becameLoverAt: relId === 'lover' ? Date.now() : undefined,
+      relationshipChangedAt: Date.now(),
+      statusNote: 'どんなやり取りになるか楽しみ',
+      memories: [],
+      story: newCharForm.postImagePrompt
+        ? {
+            id: `story-${newId}`,
+            image: null,
+            imagePrompt: newCharForm.postImagePrompt,
+            caption: newCharForm.postCaption || '今日の一枚',
+            timestamp: 'さっき',
+            viewed: false
+          }
+        : null
+    };
+
+    setCharacters((prev) => [...prev, newChar]);
+    setChats((prev) => ({
+      ...prev,
+      [newId]: [
+        {
+          id: `msg-init-${newId}`,
+          sender: 'ai',
+          text: newCharForm.firstDm.trim() || 'フォローありがとう よろしく',
+          timestamp: formatClockTime(),
+          read: true,
+          reaction: null
+        }
+      ]
+    }));
+
+    if (newCharForm.postCaption.trim()) {
+      setPosts((prev) => [
+        {
+          id: `post-${newId}`,
+          authorId: newId,
+          isUserPost: false,
+          location: newCharForm.postLocation.trim(),
+          image: null,
+          imagePrompt: newCharForm.postImagePrompt.trim(),
+          caption: newCharForm.postCaption.trim(),
+          likes: 48 + Math.floor(Math.random() * 120),
+          likedByMe: false,
+          saved: false,
+          timestamp: '数時間前',
+          comments: []
+        },
+        ...prev
+      ]);
+    }
+
+    setNewCharForm({
+      realName: '',
+      series: 'テニスの王子様',
+      group: '',
+      displayName: '',
+      username: '',
+      bio: '',
+      personality: '',
+      replyStyle: '',
+      avatarEmoji: '✨',
+      avatarPrompt: '',
+      avatarImage: null,
+      relationshipId: 'stranger',
+      customRelationship: '',
+      difficultyId: 'normal',
+      situation: 'インスタで繋がったばかり。',
+      firstDm: '',
+      postCaption: '',
+      postLocation: '',
+      postImagePrompt: ''
+    });
+
+    setActiveChatCharId(newId);
+    setActiveTab('dm');
+    showToast(`${newChar.displayName}を追加しました！`);
+  };
+
+  // ==========================================
+  // 集計値・テーマスタイル
+  // ==========================================
+  const totalUnreadDMs = Object.values(unreadCounts).reduce((sum, n) => sum + (Number(n) || 0), 0);
+  const unreadNotifCount = notifications.filter((n) => !n.read).length;
+
+  const surfaceBg = darkMode ? 'bg-black text-white' : 'bg-white text-neutral-900';
+  const cardBg = darkMode ? 'bg-neutral-900 border-neutral-800' : 'bg-white border-neutral-200';
+  const subtleBg = darkMode ? 'bg-neutral-900' : 'bg-neutral-100';
+  const borderCol = darkMode ? 'border-neutral-800' : 'border-neutral-200';
+  const textMuted = darkMode ? 'text-neutral-400' : 'text-neutral-500';
+
+  const activeChatChar = characters.find((c) => c.id === activeChatCharId);
+  const editingChar = characters.find((c) => c.id === editingCharSettingsId);
+  const viewingCharProfile = characters.find((c) => c.id === viewingCharProfileId);
+  const viewingStoryChar = characters.find((c) => c.id === viewingStoryCharId);
+
+  // ==========================================
+  // 画面レンダリング：ホーム（ストーリー＆フィード）
+  // ==========================================
+  const renderHomeTab = () => (
+    <div className="flex-1 overflow-y-auto overscroll-y-contain pb-20">
+      {/* ストーリーバー */}
+      <div className={`px-3 py-3 border-b ${borderCol} flex items-center gap-3.5 overflow-x-auto no-scrollbar`}>
+        <button
+          onClick={() => setShowNewPostModal(true)}
+          className="flex flex-col items-center gap-1 shrink-0 w-16 active:scale-95 transition"
+        >
+          <div className="relative">
+            <Avatar
+              image={userProfile.avatarImage}
+              gradient={userProfile.avatarGradient}
+              emoji={userProfile.avatarEmoji}
+              size="lg"
+              darkMode={darkMode}
+            />
+            <div className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-sky-500 text-white flex items-center justify-center border-2 border-white dark:border-black">
+              <Plus className="w-3 h-3" />
+            </div>
+          </div>
+          <span className={`text-[11px] truncate w-full text-center ${textMuted}`}>投稿する</span>
+        </button>
+
+        {characters.map((c) => (
+          <button
+            key={c.id}
+            onClick={() => {
+              if (c.story) {
+                setViewingStoryCharId(c.id);
+                setCharacters((prev) =>
+                  prev.map((item) =>
+                    item.id === c.id && item.story
+                      ? { ...item, story: { ...item.story, viewed: true } }
+                      : item
+                  )
+                );
+              } else {
+                setViewingCharProfileId(c.id);
+              }
+            }}
+            className="flex flex-col items-center gap-1 shrink-0 w-16 active:scale-95 transition"
+          >
+            <Avatar
+              image={c.avatarImage}
+              gradient={c.avatarGradient}
+              emoji={c.avatarEmoji}
+              size="lg"
+              hasStory={Boolean(c.story)}
+              storyViewed={Boolean(c.story?.viewed)}
+              darkMode={darkMode}
+            />
+            <span className="text-[11px] truncate w-full text-center font-medium">
+              {c.displayName}
+            </span>
+          </button>
+        ))}
+      </div>
+
+      {/* フィード投稿一覧 */}
+      <div className="divide-y divide-neutral-200 dark:divide-neutral-800">
+        {posts.map((post) => {
+          const author = post.isUserPost
+            ? {
+                displayName: userProfile.displayName,
+                username: userProfile.username,
+                avatarImage: userProfile.avatarImage,
+                avatarGradient: userProfile.avatarGradient,
+                avatarEmoji: userProfile.avatarEmoji
+              }
+            : characters.find((c) => c.id === post.authorId);
+
+          if (!author) return null;
+
+          return (
+            <article key={post.id} className="pb-4">
+              <div className="flex items-center justify-between px-3 py-2.5">
+                <button
+                  onClick={() => {
+                    if (!post.isUserPost) setViewingCharProfileId(post.authorId);
+                  }}
+                  className="flex items-center gap-2.5 text-left min-w-0"
+                >
+                  <Avatar
+                    image={author.avatarImage}
+                    gradient={author.avatarGradient}
+                    emoji={author.avatarEmoji}
+                    size="sm"
+                    darkMode={darkMode}
+                  />
+                  <div className="min-w-0">
+                    <div className="text-sm font-bold leading-tight truncate">{author.username}</div>
+                    {post.location && (
+                      <div className={`text-[11px] truncate ${textMuted}`}>{post.location}</div>
+                    )}
+                  </div>
+                </button>
+                <span className={`text-[11px] shrink-0 ${textMuted}`}>{post.timestamp}</span>
+              </div>
+
+              {post.image ? (
+                <div className="w-full aspect-square bg-neutral-100 dark:bg-neutral-900 overflow-hidden">
+                  <img src={post.image} alt="post" className="w-full h-full object-cover" />
+                </div>
+              ) : post.imagePrompt ? (
+                <div className="w-full aspect-square bg-gradient-to-br from-neutral-100 to-neutral-200 dark:from-neutral-900 dark:to-neutral-800 flex flex-col items-center justify-center gap-2 px-6 text-center">
+                  <Camera className={`w-7 h-7 animate-pulse ${textMuted}`} />
+                  <span className={`text-xs ${textMuted}`}>写真を現像中...</span>
+                </div>
+              ) : null}
+
+              <div className="px-3 pt-2.5">
+                <div className="flex items-center justify-between mb-1.5">
+                  <div className="flex items-center gap-4">
+                    <button
+                      onClick={() => handleToggleLikePost(post.id)}
+                      className="p-1 -ml-1 active:scale-90 transition"
+                    >
+                      <Heart
+                        className={`w-6 h-6 ${
+                          post.likedByMe ? 'fill-rose-500 text-rose-500' : ''
+                        }`}
+                      />
+                    </button>
+                    <button
+                      onClick={() => {
+                        if (!post.isUserPost) {
+                          setActiveChatCharId(post.authorId);
+                          setActiveTab('dm');
+                          setMessageInput('さっきの投稿見たよ！');
+                        }
+                      }}
+                      className="p-1 active:scale-90 transition"
+                      title="DMで反応する"
+                    >
+                      <Send className="w-5 h-5" />
+                    </button>
+                  </div>
+                  <button
+                    onClick={() => handleToggleSavePost(post.id)}
+                    className="p-1 active:scale-90 transition"
+                  >
+                    <Bookmark className={`w-5 h-5 ${post.saved ? 'fill-current' : ''}`} />
+                  </button>
+                </div>
+
+                <div className="text-xs font-bold mb-1">いいね！ {post.likes}件</div>
+
+                {post.caption && (
+                  <p className="text-sm leading-relaxed">
+                    <span className="font-bold mr-1.5">{author.username}</span>
+                    {post.caption}
+                  </p>
+                )}
+
+                {post.comments && post.comments.length > 0 && (
+                  <div className="mt-2 space-y-1">
+                    {post.comments.map((cmt) => (
+                      <div key={cmt.id} className="text-xs leading-snug">
+                        <span className="font-bold mr-1.5">{cmt.authorName}</span>
+                        <span>{cmt.text}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    handlePostComment(post);
+                  }}
+                  className="mt-2.5 flex items-center gap-2"
+                >
+                  <input
+                    type="text"
+                    value={commentDrafts[post.id] || ''}
+                    onChange={(e) =>
+                      setCommentDrafts((prev) => ({ ...prev, [post.id]: e.target.value }))
+                    }
+                    placeholder="コメントを追加..."
+                    className={`flex-1 text-[16px] sm:text-xs bg-transparent outline-none py-1 ${textMuted}`}
+                  />
+                  {(commentDrafts[post.id] || '').trim() && (
+                    <button type="submit" className="text-xs font-bold text-sky-500 px-1">
+                      投稿
+                    </button>
+                  )}
+                </form>
+              </div>
+            </article>
+          );
+        })}
+      </div>
+    </div>
+  );
+
+  // ==========================================
+  // 画面レンダリング：DM一覧 & DMチャット画面
+  // ==========================================
+  const renderDmList = () => (
+    <div className="flex-1 overflow-y-auto overscroll-y-contain pb-20">
+      <div className={`px-4 py-3 border-b ${borderCol} flex items-center justify-between`}>
+        <h2 className="text-sm font-bold">メッセージ</h2>
+        <button
+          onClick={() => triggerSpontaneousDm(true)}
+          disabled={triggeringSpontaneous}
+          className="text-xs font-semibold text-sky-500 flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-sky-500/10 active:scale-95 transition"
+        >
+          <Sparkles className={`w-3.5 h-3.5 ${triggeringSpontaneous ? 'animate-spin' : ''}`} />
+          誰かから急にDMが来る
+        </button>
+      </div>
+
+      <div className="divide-y divide-neutral-100 dark:divide-neutral-900">
+        {characters.map((c) => {
+          const list = chats[c.id] || [];
+          const lastMsg = list[list.length - 1];
+          const unread = unreadCounts[c.id] || 0;
+          const pending = pendingDeliveries.find((d) => d.charId === c.id);
+          const relObj = RELATIONSHIPS.find((r) => r.id === c.relationshipId);
+          const relLabel =
+            c.relationshipId === 'custom' && c.customRelationship
+              ? c.customRelationship
+              : relObj?.label || '初対面';
+
+          return (
+            <button
+              key={c.id}
+              onClick={() => setActiveChatCharId(c.id)}
+              className={`w-full px-4 py-3 flex items-center gap-3 text-left transition ${
+                darkMode ? 'hover:bg-neutral-900/70 active:bg-neutral-900' : 'hover:bg-neutral-50 active:bg-neutral-100'
+              }`}
+            >
+              <Avatar
+                image={c.avatarImage}
+                gradient={c.avatarGradient}
+                emoji={c.avatarEmoji}
+                size="lg"
+                hasStory={Boolean(c.story)}
+                storyViewed={Boolean(c.story?.viewed)}
+                darkMode={darkMode}
+              />
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="font-bold text-sm truncate">{c.displayName}</span>
+                    <span className={`text-[10px] px-1.5 py-0.5 rounded-full ${subtleBg} ${textMuted} shrink-0`}>
+                      {relLabel}
+                    </span>
+                  </div>
+                  <span className={`text-[11px] shrink-0 ${textMuted}`}>
+                    {lastMsg?.timestamp || ''}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2 mt-0.5">
+                  <p className={`text-xs truncate ${unread > 0 ? 'font-bold' : textMuted}`}>
+                    {typingCharId === c.id
+                      ? '入力中...'
+                      : pending
+                      ? `返信待ち (${formatRemainingWait(pending.deliverAt - nowMs)})`
+                      : lastMsg
+                      ? `${lastMsg.sender === 'user' ? 'あなた: ' : ''}${lastMsg.text || '📷 写真'}`
+                      : 'メッセージを送ってみよう'}
+                  </p>
+                  {unread > 0 && (
+                    <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center shrink-0">
+                      {unread}
+                    </span>
+                  )}
+                </div>
+              </div>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+
+  const renderActiveChat = () => {
+    if (!activeChatChar) return null;
+    const chatMsgs = chats[activeChatChar.id] || [];
+    const pending = pendingDeliveries.find((d) => d.charId === activeChatChar.id);
+    const diff = DIFFICULTIES.find((d) => d.id === activeChatChar.difficultyId) || DIFFICULTIES[1];
+    const relObj = RELATIONSHIPS.find((r) => r.id === activeChatChar.relationshipId);
+    const relLabel =
+      activeChatChar.relationshipId === 'custom' && activeChatChar.customRelationship
+        ? activeChatChar.customRelationship
+        : relObj?.label || '初対面';
+
+    return (
+      <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
+        {/* トークヘッダー */}
+        <div className={`shrink-0 px-2.5 py-2 border-b ${borderCol} flex items-center justify-between gap-2`}>
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              onClick={() => setActiveChatCharId(null)}
+              className="p-2 -ml-1 rounded-full active:scale-90 transition"
+              aria-label="戻る"
+            >
+              <ChevronLeft className="w-6 h-6" />
+            </button>
+            <button
+              onClick={() => setViewingCharProfileId(activeChatChar.id)}
+              className="flex items-center gap-2.5 min-w-0 text-left"
+            >
+              <Avatar
+                image={activeChatChar.avatarImage}
+                gradient={activeChatChar.avatarGradient}
+                emoji={activeChatChar.avatarEmoji}
+                size="sm"
+                darkMode={darkMode}
+              />
+              <div className="min-w-0">
+                <div className="text-sm font-bold leading-tight truncate">
+                  {activeChatChar.displayName}
+                </div>
+                <div className={`text-[11px] leading-tight truncate ${textMuted}`}>
+                  @{activeChatChar.username} ・ {relLabel}
+                </div>
+              </div>
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              onClick={() => setShowAffectionHud((v) => !v)}
+              className={`p-2 rounded-full transition ${showAffectionHud ? 'text-rose-500 bg-rose-500/10' : textMuted}`}
+              title="親密度・本音を覗き見"
+            >
+              {showAffectionHud ? <Eye className="w-5 h-5" /> : <EyeOff className="w-5 h-5" />}
+            </button>
+            <button
+              onClick={() => setEditingCharSettingsId(activeChatChar.id)}
+              className={`p-2 rounded-full transition ${textMuted}`}
+              title="関係性・難易度・記憶の設定"
+            >
+              <Settings className="w-5 h-5" />
+            </button>
+          </div>
+        </div>
+
+        {/* オプション：親密度HUD */}
+        {showAffectionHud && (
+          <div
+            className={`shrink-0 px-4 py-2 border-b text-xs flex flex-col gap-1.5 ${
+              darkMode ? 'bg-neutral-900/90 border-neutral-800' : 'bg-neutral-50 border-neutral-200'
+            }`}
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span
+                  className={`font-semibold flex items-center gap-1 ${
+                    activeChatChar.affection >= 100 ? 'text-purple-600 dark:text-purple-400' : 'text-rose-500'
+                  }`}
+                >
+                  <Heart
+                    className={`w-3.5 h-3.5 ${
+                      activeChatChar.affection >= 100
+                        ? 'fill-purple-600 dark:fill-purple-400'
+                        : 'fill-rose-500'
+                    }`}
+                  />
+                  親密度 {activeChatChar.affection}%
+                  {activeChatChar.affection >= 100 && (
+                    <span className="ml-1 px-1.5 py-0.5 rounded bg-purple-600 text-white text-[10px] font-bold">
+                      ヤンデレ領域・即レス
+                    </span>
+                  )}
+                </span>
+                <span className={`px-1.5 py-0.5 rounded border text-[10px] ${diff.bg} ${diff.color}`}>
+                  難易度: {diff.label}
+                </span>
+              </div>
+              <button
+                onClick={() => setEditingCharSettingsId(activeChatChar.id)}
+                className="text-sky-500 font-medium hover:underline shrink-0"
+              >
+                設定変更
+              </button>
+            </div>
+            <div className="w-full h-1.5 rounded-full bg-neutral-200 dark:bg-neutral-800 overflow-hidden">
+              <div
+                className={`h-full rounded-full transition-all duration-500 ${
+                  activeChatChar.affection >= 100
+                    ? 'bg-gradient-to-r from-rose-700 via-purple-700 to-black'
+                    : 'bg-gradient-to-r from-pink-500 via-rose-500 to-amber-400'
+                }`}
+                style={{ width: `${activeChatChar.affection}%` }}
+              />
+            </div>
+            <div className={`text-[11px] ${textMuted}`}>
+              💭 相手の今の印象：「{activeChatChar.statusNote}」
+            </div>
+          </div>
+        )}
+
+        {/* 時間差待機バー（早送り可能） */}
+        {pending && (
+          <div
+            className={`shrink-0 px-3 py-1.5 border-b ${borderCol} flex items-center justify-between text-[11px] ${
+              darkMode ? 'bg-neutral-900/80 text-neutral-300' : 'bg-sky-50 text-sky-900'
+            }`}
+          >
+            <span className="flex items-center gap-1.5">
+              <Clock className="w-3.5 h-3.5 text-sky-500" />
+              {nowMs >= pending.readAt ? '既読・返信待ち' : '未読・気づくのを待っています'}（あと
+              {formatRemainingWait(pending.deliverAt - nowMs)}）
+            </span>
+            <button
+              onClick={() => handleFastForwardChat(activeChatChar.id)}
+              className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-sky-500 text-white font-bold active:scale-95 transition"
+            >
+              <FastForward className="w-3 h-3" />
+              今すぐ見る
+            </button>
+          </div>
+        )}
+
+        {/* メッセージ履歴 */}
+        <div
+          onClick={() => setReactionPickerMsgId(null)}
+          className="flex-1 overflow-y-auto overscroll-y-contain px-3 py-4 space-y-2.5"
+        >
+          {chatMsgs.map((m, idx) => {
+            const isUser = m.sender === 'user';
+            const isLastUserMsg =
+              isUser &&
+              !chatMsgs.slice(idx + 1).some((later) => later.sender === 'user');
+            const isNearTop = idx < 2;
+
+            return (
+              <div
+                key={m.id}
+                className={`flex flex-col ${isUser ? 'items-end' : 'items-start'}`}
+              >
+                {m.storyCaption && (
+                  <div className={`text-[10px] mb-0.5 px-1 ${textMuted}`}>
+                    ストーリー「{m.storyCaption}」に返信
+                  </div>
+                )}
+
+                {m.replyTo && (
+                  <div
+                    className={`max-w-[72%] mb-0.5 px-2.5 py-1 rounded-xl text-[11px] border-l-2 border-sky-500 truncate ${
+                      darkMode ? 'bg-neutral-900 text-neutral-400' : 'bg-neutral-100 text-neutral-600'
+                    }`}
+                  >
+                    <span className="font-semibold mr-1">{m.replyTo.senderName}:</span>
+                    {m.replyTo.text}
+                  </div>
+                )}
+
+                <div className={`flex items-end gap-1.5 max-w-[82%] ${isUser ? 'flex-row-reverse' : 'flex-row'}`}>
+                  {!isUser && (
+                    <Avatar
+                      image={activeChatChar.avatarImage}
+                      gradient={activeChatChar.avatarGradient}
+                      emoji={activeChatChar.avatarEmoji}
+                      size="xs"
+                      darkMode={darkMode}
+                    />
+                  )}
+
+                  <div className="relative">
+                    {reactionPickerMsgId === m.id && (
+                      <div
+                        onClick={(e) => e.stopPropagation()}
+                        className={`absolute z-30 ${
+                          isNearTop ? 'top-full mt-1.5' : 'bottom-full mb-1.5'
+                        } ${
+                          isUser ? 'right-0' : 'left-0'
+                        } flex items-center gap-1 px-2 py-1.5 rounded-full shadow-lg border ${cardBg} whitespace-nowrap`}
+                      >
+                        {REACTION_EMOJIS.map((em) => (
+                          <button
+                            key={em}
+                            onClick={() => handleToggleUserReaction(activeChatChar.id, m.id, em)}
+                            className="w-7 h-7 flex items-center justify-center rounded-full hover:bg-neutral-200 dark:hover:bg-neutral-800 text-base active:scale-90 transition"
+                          >
+                            {em}
+                          </button>
+                        ))}
+                        <div className={`w-px h-4 mx-0.5 ${darkMode ? 'bg-neutral-700' : 'bg-neutral-300'}`} />
+                        <button
+                          onClick={() => {
+                            setReplyingToMsg(m);
+                            setReactionPickerMsgId(null);
+                          }}
+                          className="px-2 py-1 text-[11px] font-bold text-sky-500 flex items-center gap-0.5 rounded-full hover:bg-sky-500/10"
+                        >
+                          <Reply className="w-3.5 h-3.5" />
+                          返信
+                        </button>
+                        {isUser && (
+                          <button
+                            onClick={() => handleUnsendMessage(activeChatChar.id, m.id)}
+                            className="px-2 py-1 text-[11px] font-bold text-rose-500 flex items-center gap-0.5 rounded-full hover:bg-rose-500/10"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            送信取消
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    <div
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setReactionPickerMsgId((cur) => (cur === m.id ? null : m.id));
+                      }}
+                      className={`rounded-2xl overflow-hidden cursor-pointer select-none active:opacity-85 transition ${
+                        m.image && !m.text
+                          ? ''
+                          : isUser
+                          ? 'bg-gradient-to-tr from-sky-500 to-indigo-500 text-white px-3.5 py-2'
+                          : darkMode
+                          ? 'bg-neutral-800 text-white px-3.5 py-2'
+                          : 'bg-neutral-100 text-neutral-900 px-3.5 py-2'
+                      }`}
+                    >
+                      {m.image && (
+                        <img
+                          src={m.image}
+                          alt="sent"
+                          className={`max-w-[210px] max-h-[240px] object-cover rounded-xl ${
+                            m.text ? 'mb-1.5' : ''
+                          }`}
+                        />
+                      )}
+                      {m.text && (
+                        <div className="text-[14px] leading-snug whitespace-pre-wrap break-words">
+                          {m.text}
+                        </div>
+                      )}
+                    </div>
+
+                    {m.reaction && (
+                      <div
+                        className={`absolute -bottom-2.5 ${
+                          isUser ? 'left-1' : 'right-1'
+                        } text-xs px-1.5 py-0.5 rounded-full border shadow-sm ${cardBg}`}
+                      >
+                        {m.reaction}
+                      </div>
+                    )}
+                  </div>
+
+                  <span className={`text-[10px] shrink-0 pb-0.5 ${textMuted}`}>{m.timestamp}</span>
+                </div>
+
+                {isLastUserMsg && m.read && (
+                  <div className={`text-[10px] mt-1 pr-1 ${textMuted}`}>既読</div>
+                )}
+              </div>
+            );
+          })}
+
+          {typingCharId === activeChatChar.id && (
+            <div className="flex items-center gap-2 pt-1">
+              <Avatar
+                image={activeChatChar.avatarImage}
+                gradient={activeChatChar.avatarGradient}
+                emoji={activeChatChar.avatarEmoji}
+                size="xs"
+                darkMode={darkMode}
+              />
+              <div className={`px-3.5 py-2 rounded-2xl text-xs flex items-center gap-1 ${subtleBg}`}>
+                <span className="w-1.5 h-1.5 rounded-full bg-neutral-400 animate-bounce" />
+                <span className="w-1.5 h-1.5 rounded-full bg-neutral-400 animate-bounce [animation-delay:120ms]" />
+                <span className="w-1.5 h-1.5 rounded-full bg-neutral-400 animate-bounce [animation-delay:240ms]" />
+              </div>
+            </div>
+          )}
+
+          <div ref={chatEndRef} />
+        </div>
+
+        {/* リプライ先バー */}
+        {replyingToMsg && (
+          <div
+            className={`shrink-0 px-3 py-1.5 border-t ${borderCol} flex items-center justify-between gap-2 text-xs ${subtleBg}`}
+          >
+            <div className="min-w-0 truncate">
+              <span className="font-bold text-sky-500 mr-1.5">
+                {replyingToMsg.sender === 'user' ? '自分' : activeChatChar.displayName}に返信:
+              </span>
+              <span className={textMuted}>{replyingToMsg.text || '📷 写真'}</span>
+            </div>
+            <button onClick={() => setReplyingToMsg(null)} className="p-1 shrink-0">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
+        {/* 添付画像プレビュー */}
+        {pendingImage && (
+          <div className={`shrink-0 px-3 py-2 border-t ${borderCol} flex items-center gap-2 ${subtleBg}`}>
+            <img src={pendingImage} alt="preview" className="w-12 h-12 rounded-xl object-cover" />
+            <span className={`text-xs flex-1 ${textMuted}`}>写真を送信します</span>
+            <button onClick={() => setPendingImage(null)} className="p-1">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
+        {/* メッセージ入力バー */}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            handleSendDM();
+          }}
+          className={`shrink-0 px-3 py-2.5 border-t ${borderCol} flex items-center gap-2 ${surfaceBg}`}
+        >
+          <input
+            ref={dmFileInputRef}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={async (e) => {
+              const file = e.target.files?.[0];
+              if (!file) return;
+              try {
+                const compressed = await compressImageFile(file, 640, 0.78);
+                setPendingImage(compressed);
+              } catch {
+                showToast('画像の読み込みに失敗しました');
+              }
+              e.target.value = '';
+            }}
+          />
+          <button
+            type="button"
+            onClick={() => dmFileInputRef.current?.click()}
+            className="w-9 h-9 rounded-full bg-sky-500 text-white flex items-center justify-center shrink-0 active:scale-90 transition"
+            aria-label="写真を送る"
+          >
+            <Camera className="w-4 h-4" />
+          </button>
+
+          <input
+            type="text"
+            value={messageInput}
+            onChange={(e) => setMessageInput(e.target.value)}
+            onFocus={() => {
+              setTimeout(() => chatEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 220);
+            }}
+            placeholder="メッセージ..."
+            className={`flex-1 rounded-full px-4 py-2 text-[16px] sm:text-sm outline-none border ${
+              darkMode
+                ? 'bg-neutral-900 border-neutral-700 text-white placeholder-neutral-500'
+                : 'bg-neutral-100 border-neutral-200 text-neutral-900 placeholder-neutral-400'
+            }`}
+          />
+
+          <button
+            type="submit"
+            disabled={!messageInput.trim() && !pendingImage}
+            className={`px-3.5 py-2 rounded-full text-xs font-bold shrink-0 transition ${
+              messageInput.trim() || pendingImage
+                ? 'bg-sky-500 text-white active:scale-95'
+                : darkMode
+                ? 'bg-neutral-800 text-neutral-500'
+                : 'bg-neutral-200 text-neutral-400'
+            }`}
+          >
+            送信
+          </button>
+        </form>
+      </div>
+    );
+  };
+
+  // ==========================================
+  // 画面レンダリング：キャラ追加タブ
+  // ==========================================
+  const renderAddCharTab = () => (
+    <div className="flex-1 overflow-y-auto overscroll-y-contain px-4 py-4 pb-24 space-y-4">
+      <div>
+        <h2 className="text-base font-bold">新しいAIキャラを追加</h2>
+        <p className={`text-xs mt-0.5 ${textMuted}`}>
+          キャラ名と作品名を入れて「AIにお任せ生成」を押すと、本人が使いそうなIDや口調・初回投稿まで自動で考えます。
+        </p>
+      </div>
+
+      <form onSubmit={handleCreateCharacter} className="space-y-3.5">
+        <div className="grid grid-cols-2 gap-2.5">
+          <div>
+            <label className="text-xs font-bold block mb-1">キャラクター名 *</label>
+            <input
+              type="text"
+              value={newCharForm.realName}
+              onChange={(e) => setNewCharForm({ ...newCharForm, realName: e.target.value })}
+              placeholder="例：跡部景吾"
+              className={`w-full rounded-xl px-3 py-2 text-[16px] sm:text-sm border outline-none ${cardBg}`}
+            />
+          </div>
+          <div>
+            <label className="text-xs font-bold block mb-1">作品名（別作品は隔離）</label>
+            <input
+              type="text"
+              value={newCharForm.series}
+              onChange={(e) => setNewCharForm({ ...newCharForm, series: e.target.value })}
+              placeholder="例：テニスの王子様"
+              className={`w-full rounded-xl px-3 py-2 text-[16px] sm:text-sm border outline-none ${cardBg}`}
+            />
+          </div>
+        </div>
+
+        <div>
+          <label className="text-xs font-bold block mb-1">学校・所属グループ（情報伝達の早さに影響・任意）</label>
+          <input
+            type="text"
+            value={newCharForm.group}
+            onChange={(e) => setNewCharForm({ ...newCharForm, group: e.target.value })}
+            placeholder="例：立海、青学、四天宝寺、氷帝など"
+            className={`w-full rounded-xl px-3 py-2 text-[16px] sm:text-sm border outline-none ${cardBg}`}
+          />
+        </div>
+
+        <div>
+          <label className="text-xs font-bold block mb-1">あなたとの関係性</label>
+          <div className="flex flex-wrap gap-1.5">
+            {RELATIONSHIPS.map((r) => (
+              <button
+                key={r.id}
+                type="button"
+                onClick={() => setNewCharForm({ ...newCharForm, relationshipId: r.id })}
+                className={`px-2.5 py-1 rounded-full text-xs font-semibold border ${
+                  newCharForm.relationshipId === r.id
+                    ? 'bg-sky-500 text-white border-sky-500'
+                    : `${cardBg} ${textMuted}`
+                }`}
+              >
+                {r.label}
+              </button>
+            ))}
+          </div>
+          {newCharForm.relationshipId === 'custom' && (
+            <input
+              type="text"
+              value={newCharForm.customRelationship}
+              onChange={(e) => setNewCharForm({ ...newCharForm, customRelationship: e.target.value })}
+              placeholder="自由に関係性を入力（例：ライバル、先輩後輩）"
+              className={`mt-2 w-full rounded-xl px-3 py-2 text-[16px] sm:text-sm border outline-none ${cardBg}`}
+            />
+          )}
+        </div>
+
+        <div>
+          <label className="text-xs font-bold block mb-1">距離の縮まりやすさ（難易度）</label>
+          <div className="grid grid-cols-4 gap-1.5">
+            {DIFFICULTIES.map((d) => (
+              <button
+                key={d.id}
+                type="button"
+                onClick={() => setNewCharForm({ ...newCharForm, difficultyId: d.id })}
+                className={`py-1.5 rounded-xl text-xs font-bold border ${
+                  newCharForm.difficultyId === d.id
+                    ? 'bg-neutral-900 text-white dark:bg-white dark:text-black border-transparent'
+                    : `${cardBg} ${textMuted}`
+                }`}
+              >
+                {d.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div>
+          <label className="text-xs font-bold block mb-1">出会いや状況</label>
+          <input
+            type="text"
+            value={newCharForm.situation}
+            onChange={(e) => setNewCharForm({ ...newCharForm, situation: e.target.value })}
+            placeholder="例：インスタでおすすめに出てきて繋がった"
+            className={`w-full rounded-xl px-3 py-2 text-[16px] sm:text-sm border outline-none ${cardBg}`}
+          />
+        </div>
+
+        <button
+          type="button"
+          onClick={handleAutoGenerateChar}
+          disabled={generatingCharAI}
+          className="w-full py-2.5 rounded-xl bg-gradient-to-r from-fuchsia-500 via-rose-500 to-amber-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow active:scale-[0.98] transition disabled:opacity-60"
+        >
+          <Wand2 className={`w-4 h-4 ${generatingCharAI ? 'animate-spin' : ''}`} />
+          {generatingCharAI ? 'AIがアカウント設計中...' : 'AIにアカウント名・口調をお任せ生成'}
+        </button>
+
+        <div className={`p-3.5 rounded-2xl border space-y-3 ${borderCol}`}>
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold">SNSプロフィール詳細（自動生成後に微調整もOK）</span>
+            <label className="text-[11px] font-bold text-sky-500 cursor-pointer">
+              アイコン画像を選ぶ
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={async (e) => {
+                  const f = e.target.files?.[0];
+                  if (!f) return;
+                  const img = await compressImageFile(f, 320, 0.8);
+                  setNewCharForm((prev) => ({ ...prev, avatarImage: img }));
+                }}
+              />
+            </label>
+          </div>
+
+          {newCharForm.avatarImage && (
+            <div className="flex items-center gap-2">
+              <img src={newCharForm.avatarImage} alt="preview" className="w-10 h-10 rounded-full object-cover" />
+              <button
+                type="button"
+                onClick={() => setNewCharForm((prev) => ({ ...prev, avatarImage: null }))}
+                className="text-[11px] text-rose-500 font-semibold"
+              >
+                画像をクリア（AI自動生成に戻す）
+              </button>
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className={`text-[11px] block mb-0.5 ${textMuted}`}>表示名</label>
+              <input
+                type="text"
+                value={newCharForm.displayName}
+                onChange={(e) => setNewCharForm({ ...newCharForm, displayName: e.target.value })}
+                placeholder="本人が付けそうな名前"
+                className={`w-full rounded-xl px-2.5 py-1.5 text-[16px] sm:text-xs border outline-none ${cardBg}`}
+              />
+            </div>
+            <div>
+              <label className={`text-[11px] block mb-0.5 ${textMuted}`}>ユーザーID (@なし)</label>
+              <input
+                type="text"
+                value={newCharForm.username}
+                onChange={(e) => setNewCharForm({ ...newCharForm, username: e.target.value })}
+                placeholder="例：keigo_1004"
+                className={`w-full rounded-xl px-2.5 py-1.5 text-[16px] sm:text-xs border outline-none ${cardBg}`}
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className={`text-[11px] block mb-0.5 ${textMuted}`}>自己紹介 (Bio)</label>
+            <input
+              type="text"
+              value={newCharForm.bio}
+              onChange={(e) => setNewCharForm({ ...newCharForm, bio: e.target.value })}
+              placeholder="プロフィール文"
+              className={`w-full rounded-xl px-2.5 py-1.5 text-[16px] sm:text-xs border outline-none ${cardBg}`}
+            />
+          </div>
+
+          <div>
+            <label className={`text-[11px] block mb-0.5 ${textMuted}`}>性格・口調・SNS文体のルール</label>
+            <textarea
+              rows={3}
+              value={newCharForm.personality}
+              onChange={(e) => setNewCharForm({ ...newCharForm, personality: e.target.value })}
+              placeholder="一人称・口調・SNSでの話し方など"
+              className={`w-full rounded-xl px-2.5 py-1.5 text-[16px] sm:text-xs border outline-none ${cardBg}`}
+            />
+          </div>
+
+          <div>
+            <label className={`text-[11px] block mb-0.5 ${textMuted}`}>最初のDMメッセージ</label>
+            <input
+              type="text"
+              value={newCharForm.firstDm}
+              onChange={(e) => setNewCharForm({ ...newCharForm, firstDm: e.target.value })}
+              placeholder="例：フォローありがとう よろしく"
+              className={`w-full rounded-xl px-2.5 py-1.5 text-[16px] sm:text-xs border outline-none ${cardBg}`}
+            />
+          </div>
+        </div>
+
+        <button
+          type="submit"
+          className="w-full py-3 rounded-xl bg-sky-500 text-white font-bold text-sm shadow active:scale-[0.98] transition"
+        >
+          このキャラをフォローしてDMを始める
+        </button>
+      </form>
+    </div>
+  );
+
+  // ==========================================
+  // 画面レンダリング：お知らせ（勝手フォロー・いいね・コメント）
+  // ==========================================
+  const renderActivityTab = () => (
+    <div className="flex-1 overflow-y-auto overscroll-y-contain pb-20">
+      <div className={`px-4 py-3 border-b ${borderCol} flex items-center justify-between`}>
+        <h2 className="text-sm font-bold">お知らせ</h2>
+        <button
+          onClick={() => triggerSurpriseFollow(true)}
+          className="text-xs font-semibold text-rose-500 flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-rose-500/10 active:scale-95 transition"
+        >
+          <UserPlus className="w-3.5 h-3.5" />
+          誰かからフォローされる
+        </button>
+      </div>
+
+      {notifications.length === 0 ? (
+        <div className={`py-16 px-6 text-center text-xs space-y-2 ${textMuted}`}>
+          <Heart className="w-8 h-8 mx-auto opacity-40" />
+          <p>まだお知らせはありません。</p>
+          <p>アプリを使っていると、キャラから勝手にフォローされたり投稿への反応が届きます。</p>
+        </div>
+      ) : (
+        <div className="divide-y divide-neutral-100 dark:divide-neutral-900">
+          {notifications.map((n) => (
+            <div key={n.id} className="px-4 py-3 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                {n.candidate ? (
+                  <Avatar
+                    gradient={n.candidate.avatarGradient}
+                    emoji={n.candidate.avatarEmoji}
+                    size="md"
+                    darkMode={darkMode}
+                  />
+                ) : (
+                  <div className="w-10 h-10 rounded-full bg-rose-500/10 text-rose-500 flex items-center justify-center shrink-0">
+                    <Heart className="w-5 h-5" />
+                  </div>
+                )}
+                <div className="min-w-0">
+                  <p className="text-xs leading-snug">{n.text}</p>
+                  <span className={`text-[10px] ${textMuted}`}>{n.timestamp}</span>
+                </div>
+              </div>
+
+              {n.type === 'follow' && !n.handled && (
+                <button
+                  onClick={() => handleFollowBackCandidate(n)}
+                  className="px-3 py-1.5 rounded-lg bg-sky-500 text-white text-xs font-bold shrink-0 active:scale-95 transition"
+                >
+                  フォローバック
+                </button>
+              )}
+              {n.type === 'follow' && n.handled && (
+                <span className={`text-[11px] font-semibold px-2.5 py-1 rounded-lg shrink-0 ${subtleBg} ${textMuted}`}>
+                  フォロー中
+                </span>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+
+  // ==========================================
+  // 画面レンダリング：自分のプロフィールタブ
+  // ==========================================
+  const renderProfileTab = () => {
+    const myPosts = posts.filter((p) => p.isUserPost);
+
+    return (
+      <div className="flex-1 overflow-y-auto overscroll-y-contain pb-20">
+        <div className="px-4 py-4 space-y-4">
+          <div className="flex items-center gap-5">
+            <Avatar
+              image={userProfile.avatarImage}
+              gradient={userProfile.avatarGradient}
+              emoji={userProfile.avatarEmoji}
+              size="xl"
+              darkMode={darkMode}
+            />
+            <div className="flex-1 grid grid-cols-3 text-center">
+              <div>
+                <div className="font-bold text-base">{myPosts.length}</div>
+                <div className={`text-[11px] ${textMuted}`}>投稿</div>
+              </div>
+              <div>
+                <div className="font-bold text-base">{characters.length}</div>
+                <div className={`text-[11px] ${textMuted}`}>フォロワー</div>
+              </div>
+              <div>
+                <div className="font-bold text-base">{characters.length}</div>
+                <div className={`text-[11px] ${textMuted}`}>フォロー中</div>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <div className="font-bold text-sm">{userProfile.displayName}</div>
+            <div className={`text-xs ${textMuted}`}>@{userProfile.username}</div>
+            <p className="text-xs mt-1.5 whitespace-pre-wrap">{userProfile.bio}</p>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              onClick={() => {
+                setUserProfileDraft(userProfile);
+                setEditingUserProfile(true);
+              }}
+              className={`py-2 rounded-xl text-xs font-bold ${subtleBg} active:scale-[0.98] transition`}
+            >
+              プロフィールを編集
+            </button>
+            <button
+              onClick={() => setShowNewPostModal(true)}
+              className="py-2 rounded-xl text-xs font-bold bg-sky-500 text-white active:scale-[0.98] transition"
+            >
+              写真を投稿する
+            </button>
+          </div>
+        </div>
+
+        <div className={`border-t ${borderCol} pt-1`}>
+          {myPosts.length === 0 ? (
+            <div className={`py-14 text-center text-xs ${textMuted}`}>
+              <ImageIcon className="w-8 h-8 mx-auto mb-2 opacity-40" />
+              まだ投稿がありません。写真を投稿するとAIキャラからいいねやコメントが届きます！
+            </div>
+          ) : (
+            <div className="grid grid-cols-3 gap-0.5">
+              {myPosts.map((p) => (
+                <div
+                  key={p.id}
+                  className="aspect-square bg-neutral-100 dark:bg-neutral-900 overflow-hidden relative"
+                >
+                  {p.image ? (
+                    <img src={p.image} alt="my post" className="w-full h-full object-cover" />
+                  ) : (
+                    <div className="w-full h-full p-2 flex items-center justify-center text-[10px] text-center">
+                      {p.caption}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  // ==========================================
+  // モーダル群（ストーリー・システム設定・キャラ設定・キャラプロフィール・自分の編集・新規投稿）
+  // ==========================================
+  const renderStoryModal = () => {
+    if (!viewingStoryChar || !viewingStoryChar.story) return null;
+    const story = viewingStoryChar.story;
+
+    return (
+      <div className="fixed inset-0 z-50 bg-black flex items-center justify-center">
+        <div className="relative w-full max-w-md h-full sm:h-[90vh] sm:rounded-3xl overflow-hidden bg-neutral-900 flex flex-col">
+          <div className="absolute top-3 left-3 right-3 z-20 flex items-center justify-between text-white">
+            <div className="flex items-center gap-2.5">
+              <Avatar
+                image={viewingStoryChar.avatarImage}
+                gradient={viewingStoryChar.avatarGradient}
+                emoji={viewingStoryChar.avatarEmoji}
+                size="sm"
+                darkMode={true}
+              />
+              <div className="text-sm font-semibold drop-shadow">
+                {viewingStoryChar.username}
+                <span className="ml-2 text-xs font-normal text-white/75">{story.timestamp}</span>
+              </div>
+            </div>
+            <button
+              onClick={() => setViewingStoryCharId(null)}
+              className="p-2 rounded-full bg-black/40"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          <div className="flex-1 relative flex items-center justify-center bg-neutral-950">
+            {story.image ? (
+              <img src={story.image} alt="story" className="w-full h-full object-cover" />
+            ) : (
+              <div className="text-white/60 text-xs flex flex-col items-center gap-2">
+                <Camera className="w-8 h-8 animate-pulse" />
+                <span>ストーリー写真を読み込み中...</span>
+              </div>
+            )}
+            <div className="absolute bottom-24 left-4 right-4 bg-black/55 backdrop-blur-md text-white px-4 py-2.5 rounded-2xl text-sm text-center">
+              {story.caption}
+            </div>
+          </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!storyReplyText.trim()) return;
+              const txt = storyReplyText.trim();
+              setStoryReplyText('');
+              setViewingStoryCharId(null);
+              setActiveChatCharId(viewingStoryChar.id);
+              setActiveTab('dm');
+              handleSendDM(txt, viewingStoryChar.id, story.caption);
+            }}
+            className="absolute bottom-4 left-3 right-3 z-20 flex items-center gap-2"
+          >
+            <input
+              type="text"
+              value={storyReplyText}
+              onChange={(e) => setStoryReplyText(e.target.value)}
+              placeholder={`${viewingStoryChar.displayName}にメッセージを送信...`}
+              className="flex-1 bg-black/50 border border-white/40 text-white placeholder-white/70 rounded-full px-4 py-2.5 text-[16px] sm:text-sm outline-none backdrop-blur-md"
+            />
+            <button type="submit" className="p-2.5 rounded-full bg-white text-neutral-900 font-bold">
+              <Send className="w-4 h-4" />
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  };
+
+  const renderSystemSettingsModal = () => {
+    if (!showSystemSettingsModal) return null;
+    return (
+      <div
+        onClick={() => setShowSystemSettingsModal(false)}
+        className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
+      >
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className={`w-full max-w-sm rounded-3xl border p-5 space-y-4 shadow-xl max-h-[85vh] overflow-y-auto ${cardBg}`}
+        >
+          <div className="flex items-center justify-between">
+            <h3 className="font-bold text-sm flex items-center gap-1.5">
+              <Clock className="w-4 h-4 text-sky-500" />
+              リアリティ・通知設定
+            </h3>
+            <button onClick={() => setShowSystemSettingsModal(false)} className="p-1">
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          <div className="space-y-2">
+            <div className="text-xs font-bold">DMの返信スピード</div>
+            {PACE_MODES.map((m) => (
+              <button
+                key={m.id}
+                onClick={() => setReplyPaceMode(m.id)}
+                className={`w-full text-left p-3 rounded-2xl border transition ${
+                  replyPaceMode === m.id
+                    ? 'border-sky-500 bg-sky-500/10'
+                    : `${borderCol}`
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold">{m.label}</span>
+                  {replyPaceMode === m.id && <Check className="w-4 h-4 text-sky-500" />}
+                </div>
+                <p className={`text-[11px] mt-0.5 ${textMuted}`}>{m.desc}</p>
+              </button>
+            ))}
+          </div>
+
+          <div className={`p-3 rounded-2xl border ${borderCol} flex items-center justify-between gap-3`}>
+            <div>
+              <div className="text-xs font-bold flex items-center gap-1">
+                <Globe className="w-3.5 h-3.5 text-emerald-500" />
+                世界線・話題の共有
+              </div>
+              <p className={`text-[11px] mt-0.5 ${textMuted}`}>
+                ONだと同じ作品のキャラ同士だけで話題や浮気疑惑が時間差で伝わります（別作品は絡みゼロ・同校は早め／他校はゆっくり）
+              </p>
+            </div>
+            <button
+              onClick={() => setSharedWorldEnabled((v) => !v)}
+              className={`w-11 h-6 rounded-full transition relative shrink-0 ${
+                sharedWorldEnabled ? 'bg-emerald-500' : 'bg-neutral-300 dark:bg-neutral-700'
+              }`}
+            >
+              <span
+                className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition ${
+                  sharedWorldEnabled ? 'left-5' : 'left-0.5'
+                }`}
+              />
+            </button>
+          </div>
+
+          <div className={`p-3 rounded-2xl border ${borderCol} flex items-center justify-between gap-3`}>
+            <div>
+              <div className="text-xs font-bold flex items-center gap-1">
+                <Bell className="w-3.5 h-3.5 text-rose-500" />
+                通知音・プッシュ通知
+              </div>
+              <p className={`text-[11px] mt-0.5 ${textMuted}`}>
+                アプリを開いている間にDMやフォローが届いたら音とバナーでお知らせ
+              </p>
+            </div>
+            <button
+              onClick={togglePushNotifications}
+              className={`w-11 h-6 rounded-full transition relative shrink-0 ${
+                pushNotifEnabled ? 'bg-rose-500' : 'bg-neutral-300 dark:bg-neutral-700'
+              }`}
+            >
+              <span
+                className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition ${
+                  pushNotifEnabled ? 'left-5' : 'left-0.5'
+                }`}
+              />
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const renderCharSettingsModal = () => {
+    if (!editingChar) return null;
+
+    const updateField = (patch) => {
+      setCharacters((prev) =>
+        prev.map((c) => (c.id === editingChar.id ? { ...c, ...patch } : c))
+      );
+    };
+
+    return (
+      <div
+        onClick={() => setEditingCharSettingsId(null)}
+        className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
+      >
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className={`w-full max-w-sm rounded-3xl border p-5 space-y-4 shadow-xl max-h-[88vh] overflow-y-auto ${cardBg}`}
+        >
+          <div className="flex items-center justify-between">
+            <h3 className="font-bold text-sm">{editingChar.realName} の設定</h3>
+            <button onClick={() => setEditingCharSettingsId(null)} className="p-1">
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <Avatar
+              image={editingChar.avatarImage}
+              gradient={editingChar.avatarGradient}
+              emoji={editingChar.avatarEmoji}
+              size="lg"
+              darkMode={darkMode}
+            />
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => handleRegenerateAvatar(editingChar)}
+                disabled={regeneratingAvatarId === editingChar.id}
+                className="px-2.5 py-1.5 rounded-xl bg-sky-500/10 text-sky-500 text-xs font-bold flex items-center gap-1"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${regeneratingAvatarId === editingChar.id ? 'animate-spin' : ''}`} />
+                AI再生成
+              </button>
+              <label className={`px-2.5 py-1.5 rounded-xl text-xs font-bold cursor-pointer ${subtleBg}`}>
+                画像を選ぶ
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const f = e.target.files?.[0];
+                    if (!f) return;
+                    const img = await compressImageFile(f, 320, 0.8);
+                    updateField({ avatarImage: img });
+                  }}
+                />
+              </label>
+            </div>
+          </div>
+
+          <div>
+            <label className="text-xs font-bold block mb-1">
+              このキャラからのあなたの呼び方
+            </label>
+            <input
+              type="text"
+              value={editingChar.callUserAs || ''}
+              onChange={(e) => updateField({ callUserAs: e.target.value })}
+              placeholder={
+                editingChar.relationshipId === 'stranger'
+                  ? '初対面は空欄のままで会話中に自然決定'
+                  : '例：〇〇ちゃん、下の名前など'
+              }
+              className={`w-full rounded-xl px-3 py-2 text-[16px] sm:text-xs border outline-none ${cardBg}`}
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-bold block mb-1">関係性</label>
+            <div className="flex flex-wrap gap-1.5">
+              {RELATIONSHIPS.map((r) => (
+                <button
+                  key={r.id}
+                  type="button"
+                  onClick={() =>
+                    updateField({
+                      relationshipId: r.id,
+                      relationshipChangedAt: Date.now(),
+                      ...(r.id === 'lover' ? { becameLoverAt: Date.now() } : {})
+                    })
+                  }
+                  className={`px-2.5 py-1 rounded-full text-xs font-semibold border ${
+                    editingChar.relationshipId === r.id
+                      ? 'bg-sky-500 text-white border-sky-500'
+                      : `${cardBg} ${textMuted}`
+                  }`}
+                >
+                  {r.label}
+                </button>
+              ))}
+            </div>
+            {editingChar.relationshipId === 'custom' && (
+              <input
+                type="text"
+                value={editingChar.customRelationship || ''}
+                onChange={(e) => updateField({ customRelationship: e.target.value })}
+                placeholder="自由に関係性を入力"
+                className={`mt-2 w-full rounded-xl px-3 py-2 text-[16px] sm:text-xs border outline-none ${cardBg}`}
+              />
+            )}
+          </div>
+
+          <div>
+            <label className="text-xs font-bold block mb-1">攻略・距離感の難易度</label>
+            <div className="grid grid-cols-4 gap-1.5">
+              {DIFFICULTIES.map((d) => (
+                <button
+                  key={d.id}
+                  type="button"
+                  onClick={() => updateField({ difficultyId: d.id })}
+                  className={`py-1.5 rounded-xl text-xs font-bold border ${
+                    editingChar.difficultyId === d.id
+                      ? 'bg-neutral-900 text-white dark:bg-white dark:text-black border-transparent'
+                      : `${cardBg} ${textMuted}`
+                  }`}
+                >
+                  {d.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <label className="text-xs font-bold block mb-1">出会いや現在の状況</label>
+            <input
+              type="text"
+              value={editingChar.situation || ''}
+              onChange={(e) => updateField({ situation: e.target.value })}
+              className={`w-full rounded-xl px-3 py-2 text-[16px] sm:text-xs border outline-none ${cardBg}`}
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="text-xs font-bold block mb-1">作品名（別作品は隔離）</label>
+              <input
+                type="text"
+                value={editingChar.series || ''}
+                onChange={(e) => updateField({ series: e.target.value })}
+                placeholder="作品名"
+                className={`w-full rounded-xl px-2.5 py-1.5 text-[16px] sm:text-xs border outline-none ${cardBg}`}
+              />
+            </div>
+            <div>
+              <label className="text-xs font-bold block mb-1">学校・所属</label>
+              <input
+                type="text"
+                value={editingChar.group || ''}
+                onChange={(e) => updateField({ group: e.target.value })}
+                placeholder="例：立海、青学"
+                className={`w-full rounded-xl px-2.5 py-1.5 text-[16px] sm:text-xs border outline-none ${cardBg}`}
+              />
+            </div>
+          </div>
+
+          <div className="space-y-1">
+            <div className="flex items-center justify-between text-xs font-bold">
+              <span>現在の親密度</span>
+              <span className={editingChar.affection >= 100 ? 'text-purple-500' : 'text-rose-500'}>
+                {editingChar.affection}%{editingChar.affection >= 100 ? '（ヤンデレ領域）' : ''}
+              </span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={editingChar.affection}
+              onChange={(e) => updateField({ affection: Number(e.target.value) })}
+              className={`w-full ${editingChar.affection >= 100 ? 'accent-purple-600' : 'accent-rose-500'}`}
+            />
+            <p className={`text-[10px] ${textMuted}`}>
+              ※通常会話では99%が上限。100%はヤンデレ領域（滅多に到達しません・リアル設定でも即レス化）
+            </p>
+          </div>
+
+          <div className="space-y-2 pt-1 border-t border-neutral-200 dark:border-neutral-800">
+            <div className="text-xs font-bold flex items-center gap-1">
+              <Brain className="w-3.5 h-3.5 text-purple-500" />
+              このキャラの長期記憶（忘れないメモ）
+            </div>
+            <div className="flex gap-1.5">
+              <input
+                type="text"
+                value={newMemoryDraft}
+                onChange={(e) => setNewMemoryDraft(e.target.value)}
+                placeholder="覚えていてほしいことを追加..."
+                className={`flex-1 rounded-xl px-2.5 py-1.5 text-[16px] sm:text-xs border outline-none ${cardBg}`}
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  const memo = newMemoryDraft.trim();
+                  if (!memo) return;
+                  const cur = Array.isArray(editingChar.memories) ? editingChar.memories : [];
+                  updateField({ memories: [...cur, memo].slice(-40) });
+                  setNewMemoryDraft('');
+                }}
+                className="px-3 py-1.5 rounded-xl bg-purple-500 text-white text-xs font-bold"
+              >
+                追加
+              </button>
+            </div>
+            <div className="space-y-1 max-h-32 overflow-y-auto">
+              {(editingChar.memories || []).length === 0 ? (
+                <p className={`text-[11px] ${textMuted}`}>まだ記憶メモはありません（会話から自動で増えていきます）</p>
+              ) : (
+                editingChar.memories.map((memo, i) => (
+                  <div
+                    key={`${memo}-${i}`}
+                    className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl text-[11px] ${subtleBg}`}
+                  >
+                    <span className="break-all">・{memo}</span>
+                    <button
+                      onClick={() =>
+                        updateField({
+                          memories: editingChar.memories.filter((_, idx) => idx !== i)
+                        })
+                      }
+                      className="text-rose-500 shrink-0 p-0.5"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+
+          {characters.length > 1 && (
+            <button
+              type="button"
+              onClick={() => {
+                const delId = editingChar.id;
+                setCharacters((prev) => prev.filter((c) => c.id !== delId));
+                setPosts((prev) => prev.filter((p) => p.authorId !== delId));
+                if (activeChatCharId === delId) setActiveChatCharId(null);
+                setEditingCharSettingsId(null);
+                showToast(`${editingChar.displayName}のフォローを解除しました`);
+              }}
+              className="w-full py-2 rounded-xl border border-rose-500/40 text-rose-500 text-xs font-bold"
+            >
+              このキャラのフォローを解除（削除）
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  const renderCharProfileModal = () => {
+    if (!viewingCharProfile) return null;
+    const charPosts = posts.filter((p) => !p.isUserPost && p.authorId === viewingCharProfile.id);
+
+    return (
+      <div
+        onClick={() => setViewingCharProfileId(null)}
+        className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
+      >
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className={`w-full max-w-sm rounded-3xl border overflow-hidden shadow-xl max-h-[85vh] flex flex-col ${cardBg}`}
+        >
+          <div className={`px-4 py-3 border-b ${borderCol} flex items-center justify-between`}>
+            <span className="font-bold text-sm">@{viewingCharProfile.username}</span>
+            <button onClick={() => setViewingCharProfileId(null)} className="p-1">
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+          <div className="p-4 overflow-y-auto space-y-4">
+            <div className="flex items-center gap-4">
+              <Avatar
+                image={viewingCharProfile.avatarImage}
+                gradient={viewingCharProfile.avatarGradient}
+                emoji={viewingCharProfile.avatarEmoji}
+                size="xl"
+                darkMode={darkMode}
+              />
+              <div>
+                <div className="font-bold text-base">{viewingCharProfile.displayName}</div>
+                <div className={`text-xs ${textMuted}`}>{viewingCharProfile.realName}</div>
+                <p className="text-xs mt-1">{viewingCharProfile.bio}</p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                onClick={() => {
+                  setViewingCharProfileId(null);
+                  setActiveChatCharId(viewingCharProfile.id);
+                  setActiveTab('dm');
+                }}
+                className="py-2 rounded-xl bg-sky-500 text-white text-xs font-bold"
+              >
+                メッセージを送る
+              </button>
+              <button
+                onClick={() => {
+                  const id = viewingCharProfile.id;
+                  setViewingCharProfileId(null);
+                  setEditingCharSettingsId(id);
+                }}
+                className={`py-2 rounded-xl text-xs font-bold ${subtleBg}`}
+              >
+                関係・設定を編集
+              </button>
+            </div>
+
+            <div className="grid grid-cols-3 gap-1">
+              {charPosts.map((p) => (
+                <div key={p.id} className="aspect-square bg-neutral-200 dark:bg-neutral-800 rounded-lg overflow-hidden">
+                  {p.image ? (
+                    <img src={p.image} alt="char post" className="w-full h-full object-cover" />
+                  ) : (
+                    <div className="w-full h-full flex items-center justify-center p-1 text-[9px] text-center">
+                      {p.caption}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const renderEditUserProfileModal = () => {
+    if (!editingUserProfile) return null;
+    return (
+      <div
+        onClick={() => setEditingUserProfile(false)}
+        className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
+      >
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className={`w-full max-w-sm rounded-3xl border p-5 space-y-3.5 shadow-xl ${cardBg}`}
+        >
+          <div className="flex items-center justify-between">
+            <h3 className="font-bold text-sm">プロフィールを編集</h3>
+            <button onClick={() => setEditingUserProfile(false)} className="p-1">
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <Avatar
+              image={userProfileDraft.avatarImage}
+              gradient={userProfileDraft.avatarGradient}
+              emoji={userProfileDraft.avatarEmoji}
+              size="lg"
+              darkMode={darkMode}
+            />
+            <label className="px-3 py-1.5 rounded-xl bg-sky-500/10 text-sky-500 text-xs font-bold cursor-pointer">
+              アイコン画像を変更
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={async (e) => {
+                  const f = e.target.files?.[0];
+                  if (!f) return;
+                  const img = await compressImageFile(f, 320, 0.8);
+                  setUserProfileDraft((p) => ({ ...p, avatarImage: img }));
+                }}
+              />
+            </label>
+          </div>
+
+          <div>
+            <label className="text-xs font-bold block mb-1">表示名</label>
+            <input
+              type="text"
+              value={userProfileDraft.displayName}
+              onChange={(e) => setUserProfileDraft({ ...userProfileDraft, displayName: e.target.value })}
+              className={`w-full rounded-xl px-3 py-2 text-[16px] sm:text-xs border outline-none ${cardBg}`}
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-bold block mb-1">ユーザーID (@なし)</label>
+            <input
+              type="text"
+              value={userProfileDraft.username}
+              onChange={(e) => setUserProfileDraft({ ...userProfileDraft, username: e.target.value })}
+              className={`w-full rounded-xl px-3 py-2 text-[16px] sm:text-xs border outline-none ${cardBg}`}
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-bold block mb-1">自己紹介</label>
+            <textarea
+              rows={2}
+              value={userProfileDraft.bio}
+              onChange={(e) => setUserProfileDraft({ ...userProfileDraft, bio: e.target.value })}
+              className={`w-full rounded-xl px-3 py-2 text-[16px] sm:text-xs border outline-none ${cardBg}`}
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-bold block mb-1">キャラからの基本の呼ばれ方（初対面以外）</label>
+            <input
+              type="text"
+              value={userProfileDraft.defaultCallMe || ''}
+              onChange={(e) => setUserProfileDraft({ ...userProfileDraft, defaultCallMe: e.target.value })}
+              placeholder="空欄ならキャラごとに任せる"
+              className={`w-full rounded-xl px-3 py-2 text-[16px] sm:text-xs border outline-none ${cardBg}`}
+            />
+          </div>
+
+          <button
+            onClick={() => {
+              setUserProfile(userProfileDraft);
+              setEditingUserProfile(false);
+              showToast('プロフィールを保存しました');
+            }}
+            className="w-full py-2.5 rounded-xl bg-sky-500 text-white text-xs font-bold"
+          >
+            保存する
+          </button>
+        </div>
+      </div>
+    );
+  };
+
+  const renderNewPostModal = () => {
+    if (!showNewPostModal) return null;
+    return (
+      <div
+        onClick={() => setShowNewPostModal(false)}
+        className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
+      >
+        <form
+          onClick={(e) => e.stopPropagation()}
+          onSubmit={handlePublishUserPost}
+          className={`w-full max-w-sm rounded-3xl border p-5 space-y-3.5 shadow-xl ${cardBg}`}
+        >
+          <div className="flex items-center justify-between">
+            <h3 className="font-bold text-sm">新規投稿を作成</h3>
+            <button type="button" onClick={() => setShowNewPostModal(false)} className="p-1">
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          <label className={`block w-full aspect-square rounded-2xl border-2 border-dashed ${borderCol} overflow-hidden cursor-pointer flex items-center justify-center`}>
+            {newPostImage ? (
+              <img src={newPostImage} alt="new post" className="w-full h-full object-cover" />
+            ) : (
+              <div className={`text-center text-xs space-y-1.5 ${textMuted}`}>
+                <ImageIcon className="w-8 h-8 mx-auto" />
+                <div>タップして写真を選ぶ</div>
+              </div>
+            )}
+            <input
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={async (e) => {
+                const f = e.target.files?.[0];
+                if (!f) return;
+                const img = await compressImageFile(f, 640, 0.78);
+                setNewPostImage(img);
+              }}
+            />
+          </label>
+
+          <input
+            type="text"
+            value={newPostLocation}
+            onChange={(e) => setNewPostLocation(e.target.value)}
+            placeholder="場所を追加（任意）"
+            className={`w-full rounded-xl px-3 py-2 text-[16px] sm:text-xs border outline-none ${cardBg}`}
+          />
+
+          <textarea
+            rows={2}
+            value={newPostCaption}
+            onChange={(e) => setNewPostCaption(e.target.value)}
+            placeholder="キャプションを書く..."
+            className={`w-full rounded-xl px-3 py-2 text-[16px] sm:text-xs border outline-none ${cardBg}`}
+          />
+
+          <button
+            type="submit"
+            className="w-full py-2.5 rounded-xl bg-sky-500 text-white text-xs font-bold"
+          >
+            シェアする
+          </button>
+        </form>
+      </div>
+    );
+  };
+
+  // ==========================================
+  // ルートレイアウト（ズレない固定ネイティブアプリ風フレーム）
+  // ==========================================
+  const showMainHeader = !(activeTab === 'dm' && activeChatCharId);
+  const showBottomNav = !(activeTab === 'dm' && activeChatCharId);
+
+  return (
+    <div
+      className={`fixed inset-0 w-full h-[100dvh] overflow-hidden select-none touch-manipulation flex justify-center ${
+        darkMode ? 'bg-neutral-950' : 'bg-neutral-100'
+      }`}
+    >
+      <style>{`
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+      `}</style>
+
+      <div
+        className={`relative w-full max-w-md h-full flex flex-col overflow-hidden sm:shadow-2xl ${surfaceBg}`}
+      >
+        {/* 上部アプリ内通知バナー */}
+        {bannerNotif && (
+          <button
+            onClick={() => {
+              const fn = bannerNotif.onClickAction;
+              setBannerNotif(null);
+              if (fn) fn();
+            }}
+            className={`absolute top-3 left-3 right-3 z-50 p-3 rounded-2xl shadow-xl border flex items-center gap-3 text-left animate-bounce ${
+              darkMode ? 'bg-neutral-900/95 border-neutral-700 text-white' : 'bg-white/95 border-neutral-200 text-neutral-900'
+            }`}
+            style={{ animationIterationCount: 1, animationDuration: '0.35s' }}
+          >
+            <Avatar
+              image={bannerNotif.avatar}
+              gradient={bannerNotif.gradient}
+              emoji={bannerNotif.emoji}
+              size="sm"
+              darkMode={darkMode}
+            />
+            <div className="min-w-0 flex-1">
+              <div className="text-xs font-bold truncate">{bannerNotif.title}</div>
+              <div className={`text-[11px] truncate ${textMuted}`}>{bannerNotif.body}</div>
+            </div>
+          </button>
+        )}
+
+        {/* トースト */}
+        {toastMsg && (
+          <div className="absolute bottom-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-neutral-900/90 text-white text-xs font-semibold shadow-lg max-w-[90%] text-center pointer-events-none">
+            {toastMsg}
+          </div>
+        )}
+
+        {/* 固定トップヘッダー */}
+        {showMainHeader && (
+          <header className={`shrink-0 px-4 py-2.5 border-b ${borderCol} flex items-center justify-between gap-2`}>
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="text-xl font-black tracking-tight bg-gradient-to-r from-fuchsia-500 via-rose-500 to-amber-500 bg-clip-text text-transparent">
+                CharaGram
+              </span>
+              <span
+                className={`text-[10px] px-1.5 py-0.5 rounded-full flex items-center gap-0.5 ${subtleBg} ${textMuted}`}
+                title="データは自動保存されています"
+              >
+                {syncStatus === 'saved' ? (
+                  <>
+                    <Cloud className="w-3 h-3 text-emerald-500" />
+                    保存済
+                  </>
+                ) : syncStatus === 'saving' ? (
+                  '保存中...'
+                ) : (
+                  <>
+                    <CloudOff className="w-3 h-3 text-sky-500" />
+                    一時保存
+                  </>
+                )}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1 shrink-0">
+              {activeTab === 'home' && (
+                <button
+                  onClick={handleGenerateAiFeedPost}
+                  disabled={generatingFeedPost}
+                  className="px-2.5 py-1.5 rounded-full bg-rose-500/10 text-rose-500 text-[11px] font-bold flex items-center gap-1 active:scale-95 transition"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${generatingFeedPost ? 'animate-spin' : ''}`} />
+                  新着投稿
+                </button>
+              )}
+              <button
+                onClick={() => setShowSystemSettingsModal(true)}
+                className="p-2 rounded-full active:scale-90 transition"
+                title="返信ペース・世界線設定"
+              >
+                <Clock className="w-5 h-5" />
+              </button>
+              <button
+                onClick={togglePushNotifications}
+                className={`p-2 rounded-full active:scale-90 transition ${pushNotifEnabled ? 'text-rose-500' : ''}`}
+                title="通知ON/OFF"
+              >
+                {pushNotifEnabled ? <Bell className="w-5 h-5" /> : <BellOff className="w-5 h-5" />}
+              </button>
+              <button
+                onClick={() => setDarkMode((v) => !v)}
+                className="p-2 rounded-full active:scale-90 transition"
+                title="テーマ切替"
+              >
+                {darkMode ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
+              </button>
+            </div>
+          </header>
+        )}
+
+        {/* メイン画面エリア */}
+        {activeTab === 'home' && renderHomeTab()}
+        {activeTab === 'dm' && (activeChatCharId ? renderActiveChat() : renderDmList())}
+        {activeTab === 'add' && renderAddCharTab()}
+        {activeTab === 'activity' && renderActivityTab()}
+        {activeTab === 'profile' && renderProfileTab()}
+
+        {/* 固定下部ナビゲーション */}
+        {showBottomNav && (
+          <nav className={`shrink-0 border-t ${borderCol} px-2 py-2 flex items-center justify-around ${surfaceBg}`}>
+            <button
+              onClick={() => {
+                setActiveTab('home');
+                setActiveChatCharId(null);
+              }}
+              className={`p-2 rounded-xl transition ${activeTab === 'home' ? 'scale-105' : 'opacity-60'}`}
+              aria-label="ホーム"
+            >
+              <Home className={`w-6 h-6 ${activeTab === 'home' ? 'stroke-[2.5]' : ''}`} />
+            </button>
+
+            <button
+              onClick={() => setActiveTab('dm')}
+              className={`relative p-2 rounded-xl transition ${activeTab === 'dm' ? 'scale-105' : 'opacity-60'}`}
+              aria-label="DM"
+            >
+              <MessageCircle className={`w-6 h-6 ${activeTab === 'dm' ? 'stroke-[2.5]' : ''}`} />
+              {totalUnreadDMs > 0 && (
+                <span className="absolute top-1 right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center">
+                  {totalUnreadDMs}
+                </span>
+              )}
+            </button>
+
+            <button
+              onClick={() => {
+                setActiveTab('add');
+                setActiveChatCharId(null);
+              }}
+              className={`p-2 rounded-xl transition ${activeTab === 'add' ? 'scale-105' : 'opacity-60'}`}
+              aria-label="キャラ追加"
+            >
+              <PlusSquare className={`w-6 h-6 ${activeTab === 'add' ? 'stroke-[2.5]' : ''}`} />
+            </button>
+
+            <button
+              onClick={() => {
+                setActiveTab('activity');
+                setActiveChatCharId(null);
+                setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+              }}
+              className={`relative p-2 rounded-xl transition ${activeTab === 'activity' ? 'scale-105' : 'opacity-60'}`}
+              aria-label="お知らせ"
+            >
+              <Heart className={`w-6 h-6 ${activeTab === 'activity' ? 'stroke-[2.5]' : ''}`} />
+              {unreadNotifCount > 0 && (
+                <span className="absolute top-1 right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center">
+                  {unreadNotifCount}
+                </span>
+              )}
+            </button>
+
+            <button
+              onClick={() => {
+                setActiveTab('profile');
+                setActiveChatCharId(null);
+              }}
+              className={`p-1.5 rounded-full transition ${
+                activeTab === 'profile' ? 'ring-2 ring-current' : 'opacity-80'
+              }`}
+              aria-label="プロフィール"
+            >
+              <Avatar
+                image={userProfile.avatarImage}
+                gradient={userProfile.avatarGradient}
+                emoji={userProfile.avatarEmoji}
+                size="xs"
+                darkMode={darkMode}
+              />
+            </button>
+          </nav>
+        )}
+
+        {/* 各種モーダル */}
+        {renderStoryModal()}
+        {renderSystemSettingsModal()}
+        {renderCharSettingsModal()}
+        {renderCharProfileModal()}
+        {renderEditUserProfileModal()}
+        {renderNewPostModal()}
+      </div>
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <SafeErrorBoundary>
+      <CharaGramApp />
+    </SafeErrorBoundary>
+  );
+}
